@@ -26,11 +26,11 @@ from build import csc
 
 
 def build_probe(app, directory):
-    for name in ("PodRelay.Audio.exe", "PodRelay.Native.dll"):
+    for name in ("TuneRelay.Audio.exe", "TuneRelay.Native.dll"):
         shutil.copy2(app / "engine" / name, directory / name)
-    probe = directory / "PodRelay.Audio.Tests.exe"
+    probe = directory / "TuneRelay.Audio.Tests.exe"
     csc(probe, [SRC / "tests/AudioProbe.cs"], references=[
-        "System.dll", "System.Core.dll", directory / "PodRelay.Audio.exe"
+        "System.dll", "System.Core.dll", directory / "TuneRelay.Audio.exe"
     ], target="exe")
     return probe
 
@@ -59,7 +59,8 @@ cipher.close()
         probe = build_probe(app, work)
         with zipfile.ZipFile(prior_zip) as archive:
             archive.extractall(work / "previous")
-        previous = work / "previous/runtime/PodRelay.Audio.exe"
+        # Historical archives retain their original executable name.
+        previous, = (work / "previous/runtime").glob("*.Audio.exe")
         tone = work / "tone.pcm"
         tone.write_bytes(TONE)
         for label, cmd in (

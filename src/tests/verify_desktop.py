@@ -28,9 +28,9 @@ def wait_for(check, description, receiver=None, process=None, seconds=18):
 
 
 def run(app):
-    exe = app/"PodRelay.exe"
+    exe = app/"TuneRelay.exe"
     with tempfile.TemporaryDirectory() as temp, contextlib.ExitStack() as stack:
-        profile = Path(temp)/"PodRelay"
+        profile = Path(temp)/"TuneRelay"
         profile.mkdir()
         env = dict(os.environ, LOCALAPPDATA=temp)
         listener = stack.enter_context(socket.socket())

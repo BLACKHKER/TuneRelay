@@ -12,7 +12,7 @@ SRC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SRC))
 from build import csc
 
-with tempfile.TemporaryDirectory(prefix="podrelay-update-tests-") as temp:
+with tempfile.TemporaryDirectory(prefix="tunerelay-update-tests-") as temp:
     work = Path(temp)
     downloads = work / "下载缓存 with spaces"
     downloads.mkdir()

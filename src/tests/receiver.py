@@ -19,7 +19,7 @@ import threading
 parser = argparse.ArgumentParser(add_help=False)
 parser.add_argument("--app", required=True, type=Path)
 args, remaining = parser.parse_known_args()
-DLL = ct.WinDLL(str((args.app / "engine/PodRelay.Native.dll").resolve()))
+DLL = ct.WinDLL(str((args.app / "engine/TuneRelay.Native.dll").resolve()))
 PTR = ct.c_void_p
 UINT = ct.c_uint32
 FRAMES, RATE = 352, 44100

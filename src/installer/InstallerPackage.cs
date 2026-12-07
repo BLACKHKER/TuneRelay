@@ -35,7 +35,16 @@ internal static class InstallerPackage
                                                    ref uint length);
 
     internal static readonly string DefaultDirectory = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "PodRelay");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "TuneRelay");
+
+    internal static string SuggestedDirectory(InstalledProduct current)
+    {
+        if (current == null) return DefaultDirectory;
+        string path = current.Directory.TrimEnd('\\');
+        if (String.Equals(Path.GetFileName(path), Release.PreviousName, StringComparison.OrdinalIgnoreCase))
+            return Path.Combine(Path.GetDirectoryName(path), "TuneRelay");
+        return current.Directory;
+    }
 
     internal static InstalledProduct FindInstalled()
     {
@@ -59,7 +68,7 @@ internal static class InstallerPackage
                     (version < new Version(1, 0, 0) || version > new Version(1, 1, 0)))
                     continue;
                 if (family == PackageIds.Upgrade && version > new Version(Release.Version))
-                    throw new InvalidOperationException("已安装更新的 PodRelay " + version + "。");
+                    throw new InvalidOperationException("已安装更新的 TuneRelay " + version + "。");
                 value.Length = 0;
                 length = (uint)value.Capacity;
                 if (MsiGetProductInfoW(code, "InstallLocation", value, ref length) == 0 && value.Length > 0)
@@ -75,7 +84,7 @@ internal static class InstallerPackage
                                                     NormalizeDirectory(Path.GetDirectoryName(value.ToString())));
                     return new InstalledProduct(code, DefaultDirectory);
                 }
-                throw new IOException("Windows Installer 无法读取 PodRelay 已登记的安装位置。");
+                throw new IOException("Windows Installer 无法读取 TuneRelay 已登记的安装位置。");
             }
         }
         return null;
@@ -90,7 +99,7 @@ internal static class InstallerPackage
         bool unc = path.StartsWith(@"\\", StringComparison.Ordinal);
         string[] parts = (drive ? path.Substring(3) : unc ? path.Substring(2) : path).Split('\\');
         if ((!drive && !unc) || (unc && (parts.Length < 2 || parts[0].Length == 0 || parts[1].Length == 0)))
-            throw new ArgumentException(@"请输入完整的安装路径，例如 D:\应用\PodRelay。");
+            throw new ArgumentException(@"请输入完整的安装路径，例如 D:\应用\TuneRelay。");
         char[] invalid = Path.GetInvalidFileNameChars();
         foreach (string part in parts)
         {

@@ -1,21 +1,21 @@
-PodRelay
+TuneRelay
 Copyright (C) 2026 blackhker and contributors
 SPDX-License-Identifier: GPL-3.0-only
 
-PodRelay is free software: you can redistribute it and/or modify it under
+TuneRelay is free software: you can redistribute it and/or modify it under
 the terms of the GNU General Public License as published by the Free
 Software Foundation, version 3 of the License.
 
-PodRelay is distributed in the hope that it will be useful, but WITHOUT
+TuneRelay is distributed in the hope that it will be useful, but WITHOUT
 ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
 FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
 more details.
 
 You should have received a copy of the GNU General Public License along
-with PodRelay in the LICENSE file. If not, see
+with TuneRelay in the LICENSE file. If not, see
 https://www.gnu.org/licenses/gpl-3.0.html.
 
-Source repository: https://github.com/BLACKHKER/PodRelay
+Source repository: https://github.com/BLACKHKER/TuneRelay
 For a binary release, obtain the corresponding source revision specified
 by that release's Git tag. Build instructions are in README.md; the build
 entry point is src/build.py.

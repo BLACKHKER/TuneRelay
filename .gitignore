@@ -1,3 +1,7 @@
 *.exe
+*.msi
 *.zip
 /update.json
+/.check/
+/previews/
+/archive/

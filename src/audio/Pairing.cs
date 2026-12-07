@@ -8,7 +8,7 @@ using System.IO;
 using System.Numerics;
 using System.Security.Cryptography;
 
-namespace PodRelay.Audio
+namespace TuneRelay.Audio
 {
     internal sealed class AccessError : Exception
     {

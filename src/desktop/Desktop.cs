@@ -16,7 +16,7 @@ using Ellipse = System.Windows.Shapes.Ellipse;
 using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
-namespace PodRelay
+namespace TuneRelay
 {
     internal sealed class Desktop : IDisposable
     {
@@ -58,9 +58,11 @@ namespace PodRelay
             mute = Get<CheckBox>("Mute"); auto = Get<CheckBox>("Auto"); startup = Get<CheckBox>("Startup");
             engine = new Engine(window.Dispatcher, OnMessage, EngineStopped);
             icon = System.Drawing.Icon.ExtractAssociatedIcon(Process.GetCurrentProcess().MainModule.FileName);
-            tray = new Forms.NotifyIcon { Icon = icon, Text = "PodRelay" };
+            if (icon != null) window.Icon = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(
+                icon.Handle, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromWidthAndHeight(32,32));
+            tray = new Forms.NotifyIcon { Icon = icon, Text = "TuneRelay" };
             var menu = new Forms.ContextMenuStrip();
-            menu.Items.Add("打开 PodRelay", null, (s,e) => Show());
+            menu.Items.Add("打开 TuneRelay", null, (s,e) => Show());
             trayAction = new Forms.ToolStripMenuItem("连接并播放", null, (s,e) => Primary());
             menu.Items.Add(trayAction);
             menu.Items.Add(new Forms.ToolStripSeparator());
@@ -171,13 +173,14 @@ namespace PodRelay
             state = value;
             Get<TextBlock>("Status").Text = title;
             Get<TextBlock>("Detail").Text = detail;
-            string color = value == State.Playing ? "#6CE0B4" :
-                value == State.Error || value == State.Waiting ? "#FAC58B" :
-                value == State.Connecting ? "#AEC5FF" : "#A6B2D1";
+            Get<TextBlock>("Detail").ToolTip = detail;
+            string color = value == State.Playing ? "#1C7C67" :
+                value == State.Error || value == State.Waiting ? "#AF6C2F" :
+                value == State.Connecting ? "#50918A" : "#809689";
             Get<Ellipse>("StatusLight").Fill = (Brush)new BrushConverter().ConvertFromString(color);
             Get<Slider>("Volume").IsEnabled = value == State.Playing;
             if (value != State.Playing && value != State.Connecting) ResetVolume();
-            string hint = "PodRelay · " + title + (value == State.Playing && target != null ? " · " + target.name : "");
+            string hint = "TuneRelay · " + title + (value == State.Playing && target != null ? " · " + target.DisplayName : "");
             tray.Text = hint.Length > 62 ? hint.Substring(0,62) : hint;
             Controls();
         }
@@ -251,11 +254,11 @@ namespace PodRelay
             passwordInUse = Same(receiver, Selected) ? password.Password : prefs.PasswordFor(receiver);
             wantPlay = true; inSession = true; serial++;
             Notice("");
-            Set(State.Connecting, "正在连接", receiver.name);
+            Set(State.Connecting, "正在连接", receiver.DisplayName);
             if (!engine.Send(new { cmd="start", serial=serial, target=receiver, rediscover=automatic,
                                    mute=prefs.Mute, clock=prefs.Clock, password=passwordInUse })) {
                 inSession = false;
-                Set(State.Error, "音频服务不可用", "请重新启动 PodRelay。");
+                Set(State.Error, "音频服务不可用", "请重新启动 TuneRelay。");
             }
         }
         private void CancelWaiting()
@@ -301,7 +304,7 @@ namespace PodRelay
             switch (kind) {
                 case "ready":
                     ready = true; engineFailures = 0;
-                    Set(State.Idle, "待连接", "选择与电脑在同一局域网的 HomePod。");
+                    Set(State.Idle, "待连接", "选择同一局域网中的 HomePod");
                     Scan();
                     if (prefs.AutoConnect && ((!everReady && prefs.Last != null) || (everReady && wantPlay)))
                         StartSession(target ?? prefs.Last, true);
@@ -313,7 +316,7 @@ namespace PodRelay
                     RefreshChoices(Selected ?? prefs.Last);
                     string issue = Str(m,"message");
                     Get<TextBlock>("ScanResult").Text = !String.IsNullOrEmpty(issue) ? issue :
-                        discovered.Count == 0 ? "未发现在线设备，可点「输入 IP」连接。" : "发现 " + discovered.Count + " 台局域网设备";
+                        discovered.Count == 0 ? "未发现设备，可在「更多设置」中手动添加。" : "";
                     break;
                 case "phase":
                     if (state != State.Stopping) Set(State.Connecting, "正在连接", Str(m,"message"));
@@ -328,7 +331,8 @@ namespace PodRelay
                     prefs.Last = target; Save();
                     RefreshChoices(target);
                     failures = 0;
-                    Set(State.Playing, "正在投放", target.name + "   ·   AirPlay 2 / " + Str(m,"mode"));
+                    Set(State.Playing, "正在投放", "通过 AirPlay 2 投放系统声音");
+                    Get<TextBlock>("Detail").ToolTip = target.Details + "\n时钟：" + Str(m,"mode");
                     break;
                 case "notice": Notice(Str(m,"message")); break;
                 case "volume": ReceiveVolume(m); break;
@@ -405,7 +409,7 @@ namespace PodRelay
             try {
                 availableUpdate = await updates.Check(updateLifetime.Token);
                 if (quitting) return;
-                label.Text = availableUpdate == null ? "暂无新版本 · " + Release.Version :
+                label.Text = availableUpdate == null ? "当前已是最新版本 · " + Release.Version :
                              "发现新版本 " + availableUpdate.Version;
             } catch (Exception ex) {
                 if (quitting) return;
@@ -429,9 +433,9 @@ namespace PodRelay
             if (downloadingUpdate) { downloadCancel?.Cancel(); return; }
             if (availableUpdate == null) { CheckUpdates(true); return; }
             downloadingUpdate = true;
-            if (MessageBox.Show(window, "下载 PodRelay " + availableUpdate.Version + " 并打开安装向导？\n\n" +
+            if (MessageBox.Show(window, "下载 TuneRelay " + availableUpdate.Version + " 并打开安装向导？\n\n" +
                 "下载完成后将停止投放并退出当前程序。安装版会使用已登记的位置；便携版将进入安装流程。",
-                "更新 PodRelay", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK) {
+                "更新 TuneRelay", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK) {
                 downloadingUpdate = false;
                 return;
             }
@@ -486,7 +490,8 @@ namespace PodRelay
         {
             var dialog = new Window { Owner=owner, Title="输入 HomePod 地址", SizeToContent=SizeToContent.Height,
                 Width=365, ResizeMode=ResizeMode.NoResize, WindowStartupLocation=WindowStartupLocation.CenterOwner,
-                ShowInTaskbar=false, FontFamily=owner.FontFamily, FontSize=14 };
+                ShowInTaskbar=false, FontFamily=owner.FontFamily, FontSize=14,
+                Background=owner.Background, Foreground=owner.Foreground, Resources=owner.Resources };
             var panel = new StackPanel { Margin=new Thickness(18) };
             panel.Children.Add(new TextBlock { Text="HomePod 的局域网 IPv4 地址，可附端口" });
             var entry = new TextBox { MinHeight=30, Margin=new Thickness(0,8,0,3), VerticalContentAlignment=VerticalAlignment.Center };

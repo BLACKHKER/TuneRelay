@@ -15,7 +15,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
-namespace PodRelay
+namespace TuneRelay
 {
     internal sealed class AvailableUpdate
     {
@@ -25,7 +25,7 @@ namespace PodRelay
 
     internal sealed class Updates : IDisposable
     {
-        internal const string Repository = "BLACKHKER/PodRelay";
+        internal const string Repository = "BLACKHKER/TuneRelay";
         internal const long MaxSize = 256 * 1024 * 1024;
         private readonly HttpClient client;
         private DateTimeOffset apiRetryAt = DateTimeOffset.MinValue;
@@ -36,7 +36,7 @@ namespace PodRelay
             client = handler == null ? new HttpClient() : new HttpClient(handler);
             client.Timeout = TimeSpan.FromSeconds(20);
             client.MaxResponseContentBufferSize = 1024 * 1024;
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("PodRelay/" + Release.Version);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("TuneRelay/" + Release.Version);
             client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
             client.DefaultRequestHeaders.Add("X-GitHub-Api-Version", "2022-11-28");
         }
@@ -107,7 +107,7 @@ namespace PodRelay
             for (Exception item = error; item != null; item = item.InnerException) {
                 var argument = item as ArgumentException;
                 if (argument != null && argument.ParamName == "sslProtocolType")
-                    return "应用的 TLS 设置不兼容，请安装修复后的 PodRelay。";
+                    return "应用的 TLS 设置不兼容，请安装修复后的 TuneRelay。";
                 var web = item as WebException;
                 if (web != null) {
                     if (web.Status == WebExceptionStatus.TrustFailure || web.Status == WebExceptionStatus.SecureChannelFailure)
@@ -139,9 +139,20 @@ namespace PodRelay
             if (!Regex.IsMatch(number, @"^\d+\.\d+\.\d+$") || !Version.TryParse(number, out latest))
                 throw new IOException("发布版本号格式不正确。");
             if (latest <= new Version(current)) return null;
-            string name = "PodRelay-Setup-" + number + "-x64.exe";
-            Asset asset = (release.assets ?? new List<Asset>()).FirstOrDefault(a => a.name == name && a.state == "uploaded");
-            if (asset == null) throw new IOException("新版本尚未上传安装包，请稍后重试。");
+            string stem = "TuneRelay-Setup-" + number + "-x64";
+            var assets = release.assets ?? new List<Asset>();
+            // Prefer the interactive EXE wizard; standalone MSI releases can also update.
+            Asset asset = new[] { stem + ".exe", stem + ".msi" }
+                .Select(candidate => assets.FirstOrDefault(a => a != null && a.name == candidate && a.state == "uploaded"))
+                .FirstOrDefault(a => a != null);
+            if (asset == null) {
+                bool portableOnly = assets.Any(a => a != null && a.state == "uploaded" &&
+                    (a.name ?? "").EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
+                throw new IOException("发现新版本 " + number + "，但发布信息中缺少匹配的安装包。" +
+                    (portableOnly ? "便携 ZIP 不用于自动安装。" : "") +
+                    "需要 " + stem + ".exe 或 " + stem + ".msi；请确认附件名称、标签版本及 update.json 一致，或前往发布页手动下载。");
+            }
+            string name = asset.name;
             string expected = "https://github.com/" + Repository + "/releases/download/" + tag + "/" + name;
             if (!String.Equals(asset.browser_download_url, expected, StringComparison.Ordinal))
                 throw new IOException("安装包下载地址不属于官方发布仓库。");
@@ -212,6 +223,9 @@ namespace PodRelay
 
         internal static ProcessStartInfo InstallerCommand(string installer)
         {
+            if (String.Equals(Path.GetExtension(installer), ".msi", StringComparison.OrdinalIgnoreCase))
+                return new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "msiexec.exe"),
+                    "/i \"" + installer + "\"") { UseShellExecute=true, WorkingDirectory=Path.GetDirectoryName(installer) };
             return new ProcessStartInfo(installer) { UseShellExecute=true, WorkingDirectory=Path.GetDirectoryName(installer) };
         }
 

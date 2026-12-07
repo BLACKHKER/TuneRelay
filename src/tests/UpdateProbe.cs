@@ -19,7 +19,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Markup;
 using System.Windows.Threading;
-using PodRelay;
+using TuneRelay;
 
 internal static class UpdateProbe
 {
@@ -30,13 +30,13 @@ internal static class UpdateProbe
         using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
     }
     private static string Metadata(string tag = "v0.0.3", bool draft = false, bool prerelease = false,
-                                   string url = null, string digest = null, string asset = "0.0.3") {
+                                   string url = null, string digest = null, string asset = "0.0.3", string extension = ".exe") {
         return new JavaScriptSerializer().Serialize(new {
             tag_name=tag, draft=draft, prerelease=prerelease,
-            assets=new[] { new { name="PodRelay-Setup-"+asset+"-x64.exe", state="uploaded", size=Payload.Length,
+            assets=new[] { new { name="TuneRelay-Setup-"+asset+"-x64"+extension, state="uploaded", size=Payload.Length,
                 digest=digest ?? "sha256:" + Hash(Payload),
-                browser_download_url=url ?? "https://github.com/BLACKHKER/PodRelay/releases/download/"+tag+
-                                          "/PodRelay-Setup-"+asset+"-x64.exe" } }
+                browser_download_url=url ?? "https://github.com/BLACKHKER/TuneRelay/releases/download/"+tag+
+                                          "/TuneRelay-Setup-"+asset+"-x64"+extension } }
         });
     }
     private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
@@ -71,7 +71,7 @@ internal static class UpdateProbe
             bool api = request.RequestUri.Host == "api.github.com";
             bool manifest = request.RequestUri.AbsolutePath.EndsWith("/update.json", StringComparison.Ordinal);
             if (api) ApiCalls++;
-            Check(request.Headers.UserAgent.ToString().Contains("PodRelay/"), "Missing user agent");
+            Check(request.Headers.UserAgent.ToString().Contains("TuneRelay/"), "Missing user agent");
             var response = new HttpResponseMessage(manifest ? ManifestStatus : Status) { RequestMessage=request };
             if (api && Reset != null) {
                 response.Headers.Add("X-RateLimit-Remaining", "0");
@@ -97,9 +97,20 @@ internal static class UpdateProbe
         Reject(() => Updates.Parse(Metadata("v0.0.3-beta"), "0.0.2"));
         Reject(() => Updates.Parse(Metadata(asset:"0.0.4"), "0.0.2"));
         Reject(() => Updates.Parse(Metadata(url:"https://example.com/setup.exe"), "0.0.2"));
-        Reject(() => Updates.Parse(Metadata(url:"http://github.com/BLACKHKER/PodRelay/releases/download/v0.0.3/PodRelay-Setup-0.0.3-x64.exe"), "0.0.2"));
+        Reject(() => Updates.Parse(Metadata(url:"http://github.com/BLACKHKER/TuneRelay/releases/download/v0.0.3/TuneRelay-Setup-0.0.3-x64.exe"), "0.0.2"));
         Reject(() => Updates.Parse(Metadata(digest:""), "0.0.2"));
         Reject(() => Updates.Parse(Metadata().Replace("180000", "300000000"), "0.0.2"));
+        Check(Updates.Parse(Metadata(extension:".msi"), "0.0.2").FileName.EndsWith(".msi"), "MSI-only release rejected");
+        var mixed = new JavaScriptSerializer().Deserialize<Updates.ReleaseInfo>(Metadata(extension:".msi"));
+        mixed.assets.Add(new JavaScriptSerializer().Deserialize<Updates.ReleaseInfo>(Metadata()).assets[0]);
+        Check(Updates.Parse(new JavaScriptSerializer().Serialize(mixed), "0.0.2").FileName.EndsWith(".exe"), "EXE wizard not preferred");
+        mixed.assets[1].state = "starter";
+        Check(Updates.Parse(new JavaScriptSerializer().Serialize(mixed), "0.0.2").FileName.EndsWith(".msi"), "Unfinished EXE blocked uploaded MSI");
+        Reject(() => Updates.Parse(Metadata(extension:".msi", url:"https://example.com/setup.msi"), "0.0.2"));
+        Reject(() => Updates.Parse(Metadata(extension:".msi", digest:""), "0.0.2"));
+        Reject(() => Updates.Parse(Metadata(extension:".msi", asset:"0.0.4"), "0.0.2"));
+        try { Updates.Parse(Metadata(extension:".zip"), "0.0.2"); throw new Exception("ZIP accepted as an installer"); }
+        catch (IOException ex) { Check(ex.Message.Contains("ZIP") && ex.Message.Contains("update.json"), "Missing installer guidance is unclear"); }
         var handler = new Handler();
         using (var updates = new Updates(handler)) {
             var update = await updates.Check(CancellationToken.None);
@@ -110,6 +121,16 @@ internal static class UpdateProbe
             var command = Updates.InstallerCommand(path);
             Check(command.FileName == path && command.UseShellExecute && command.Arguments == "", "Wrong installation handoff");
             Directory.Delete(Path.GetDirectoryName(path), true);
+            handler.Json = Metadata("v"+Future, asset:Future, extension:".msi");
+            var msiUpdate = await updates.Check(CancellationToken.None);
+            string msiPath = await updates.Download(msiUpdate, directory, null, CancellationToken.None);
+            var msiCommand = Updates.InstallerCommand(msiPath);
+            Check(File.ReadAllBytes(msiPath).SequenceEqual(Payload) && msiPath.EndsWith(".msi") &&
+                  msiCommand.FileName == Path.Combine(Environment.SystemDirectory,"msiexec.exe") &&
+                  msiCommand.Arguments == "/i \""+msiPath+"\"" && msiCommand.UseShellExecute,
+                  "MSI download or Windows Installer handoff failed");
+            Directory.Delete(Path.GetDirectoryName(msiPath), true);
+            handler.Json = Metadata("v"+Future, asset:Future);
             handler.Data = Payload.Select(b => (byte)(b ^ 1)).ToArray();
             try { await updates.Download(update, directory, null, CancellationToken.None); throw new Exception("Bad hash accepted"); }
             catch (IOException) { }
@@ -158,6 +179,7 @@ internal static class UpdateProbe
             Check(!Directory.EnumerateFileSystemEntries(directory).Any(), "Cancelled stream left files behind");
         }
         Console.WriteLine("Update detection, version ordering, trusted assets, integrity, HTTP failures, cancellation and installer handoff passed.");
+        Console.WriteLine("MSI-only releases, EXE preference, MSI trust checks and Windows Installer handoff passed.");
     }
     private static void TlsHandshake()
     {
@@ -200,6 +222,48 @@ internal static class UpdateProbe
         }
         Console.WriteLine("Real loopback TLS handshake with OS-default protocol selection passed.");
     }
+    private static void RenameMigrationTests() {
+        string previous = Preferences.PreviousDirectoryPath;
+        Directory.CreateDirectory(previous);
+        var remembered = new Preferences { Mute = false, Clock = "PTP",
+            Last = new Receiver { host = "192.0.2.7", port = 7000, name = "Remembered receiver" } };
+        remembered.Passwords["receiver-key"] = "saved DPAPI ciphertext";
+        string oldSettings = Path.Combine(previous, "settings.json");
+        string original = Preferences.Json.Serialize(remembered);
+        File.WriteAllText(oldSettings, original);
+        File.WriteAllText(Path.Combine(previous, "mute-lease.json"), "[]");
+        var migrated = Preferences.Load();
+        Check(!migrated.Mute && migrated.Clock == "PTP" && migrated.Last.host == "192.0.2.7" &&
+              migrated.Passwords["receiver-key"] == "saved DPAPI ciphertext", "Rename lost saved preferences");
+        Check(File.ReadAllText(oldSettings) == original, "Rename modified the previous profile");
+        Check(File.Exists(Path.Combine(Preferences.DirectoryPath, "mute-lease.json")) &&
+              !File.Exists(Path.Combine(previous, "mute-lease.json")), "Crash recovery record not transferred once");
+        migrated.Clock = "NTP";
+        migrated.Save();
+        Check(Preferences.Load().Clock == "NTP", "Previous settings overwrote new preferences");
+        string instance;
+        using (var hash = SHA256.Create())
+            instance = @"Local\" + Release.PreviousName + ".Desktop." + BitConverter.ToString(
+                hash.ComputeHash(System.Text.Encoding.UTF8.GetBytes(previous.ToUpperInvariant())), 0, 10);
+        using (var ready = new ManualResetEvent(false)) {
+            bool exited = false;
+            var legacy = new Thread(() => {
+                using (var guard = new Mutex(true, instance))
+                using (var stop = new EventWaitHandle(false, EventResetMode.AutoReset, instance + ".Exit")) {
+                    ready.Set();
+                    exited = stop.WaitOne(5000);
+                    guard.ReleaseMutex();
+                }
+            });
+            legacy.Start();
+            Check(ready.WaitOne(3000), "Previous instance simulation did not start");
+            typeof(Program).GetMethod("StopPreviousInstance", BindingFlags.NonPublic | BindingFlags.Static)
+                           .Invoke(null, null);
+            Check(legacy.Join(3000) && exited, "Previous desktop was not stopped before migration");
+        }
+        Console.WriteLine("Rename preserves saved receivers and encrypted passwords, transfers mute recovery once, and closes the previous instance.");
+    }
+
     private static void UiTests() {
         var app = new Application();
         Window window;
@@ -223,7 +287,7 @@ internal static class UpdateProbe
                 }
                 Check(button.IsEnabled, "UI remained disabled");
                 Check(test == 0 ? button.Content.ToString().Contains(Future) :
-                      test == 1 ? label.Text.Contains("暂无新版本") : label.Text.Contains("检查失败"), "Unexpected update UI: "+label.Text);
+                      test == 1 ? label.Text.Contains("当前已是最新版本") : label.Text.Contains("检查失败"), "Unexpected update UI: "+label.Text);
                 if (test == 2) Check(label.Text.Contains("503") && !label.Text.Contains("检查网络"), "HTTP error misreported as network failure");
             }
             var stateType = typeof(Desktop).GetNestedType("State", BindingFlags.NonPublic);
@@ -231,6 +295,36 @@ internal static class UpdateProbe
             var receive = typeof(Desktop).GetMethod("ReceiveVolume", BindingFlags.NonPublic | BindingFlags.Instance);
             var slider = (Slider)window.FindName("Volume");
             var volumeLabel = (TextBlock)window.FindName("VolumeValue");
+            slider.ApplyTemplate();
+            var track = (System.Windows.Controls.Primitives.Track)slider.Template.FindName("PART_Track",slider);
+            track.Value = 41;
+            Check(slider.Value == 41, "Custom slider track does not update the volume value");
+            slider.Value = 0;
+            var advanced = (Expander)window.FindName("Advanced");
+            advanced.ApplyTemplate();
+            var header = (System.Windows.Controls.Primitives.ToggleButton)advanced.Template.FindName("HeaderSite",advanced);
+            header.IsChecked = true;
+            Check(advanced.IsExpanded && ((ContentPresenter)advanced.Template.FindName("ExpandSite",advanced)).Visibility == Visibility.Visible,
+                  "Connection options cannot expand with the new template");
+            header.IsChecked = false;
+            Check(!advanced.IsExpanded, "Connection options cannot collapse");
+            var devices = (ComboBox)window.FindName("Devices");
+            var receiver = new Receiver { name="Living room HomePod", host="192.0.2.19", port=7000,
+                model="HomePod mini", version="27.2.1" };
+            devices.ItemsSource = new[] { receiver };
+            devices.SelectedIndex = 0;
+            var scroll = (ScrollViewer)window.FindName("MainScroll");
+            scroll.Measure(new Size(400,300));
+            scroll.Arrange(new Rect(0,0,400,300));
+            scroll.UpdateLayout();
+            Check(devices.SelectionBoxItem.ToString() == receiver.name &&
+                  devices.ToolTip.ToString().Contains(receiver.host), "Device names and hover details are not separated");
+            Check(scroll.ComputedVerticalScrollBarVisibility == Visibility.Collapsed && scroll.ScrollableHeight > 0,
+                  "Compact layout shows a scrollbar or disables overflow scrolling");
+            scroll.ScrollToEnd();
+            scroll.UpdateLayout();
+            Check(scroll.VerticalOffset > 0, "Hidden scrollbar prevents reaching the bottom of a small window");
+            scroll.ScrollToTop();
             var sink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
                 System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName, "--volume-sink") {
                 UseShellExecute=false, CreateNoWindow=true, RedirectStandardInput=true, RedirectStandardOutput=true });
@@ -272,6 +366,7 @@ internal static class UpdateProbe
         app.Shutdown();
         Console.WriteLine("WPF update indicator, latest-version status and network failure recovery passed.");
         Console.WriteLine("WPF volume display, editing, acknowledgement order and disconnect reset passed.");
+        Console.WriteLine("Compact device names, hover details and scrolling with hidden scrollbars passed.");
     }
     [STAThread]
     private static int Main(string[] args) {
@@ -284,6 +379,7 @@ internal static class UpdateProbe
             return 0;
         }
         try {
+            RenameMigrationTests();
             ServiceTests(args[0]).GetAwaiter().GetResult();
             try { TlsHandshake(); }
             catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == unchecked((int)0x8009030E)) {

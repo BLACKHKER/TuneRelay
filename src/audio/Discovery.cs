@@ -11,7 +11,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Threading.Tasks;
 
-namespace PodRelay.Audio
+namespace TuneRelay.Audio
 {
     internal static class Discovery
     {

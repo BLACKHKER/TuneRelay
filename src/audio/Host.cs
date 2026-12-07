@@ -13,13 +13,13 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Web.Script.Serialization;
-using static PodRelay.Audio.Wire;
+using static TuneRelay.Audio.Wire;
 
-[assembly: AssemblyTitle("PodRelay 音频引擎")]
-[assembly: AssemblyProduct("PodRelay")]
-[assembly: InternalsVisibleTo("PodRelay.Audio.Tests")]
+[assembly: AssemblyTitle("TuneRelay 音频引擎")]
+[assembly: AssemblyProduct("TuneRelay")]
+[assembly: InternalsVisibleTo("TuneRelay.Audio.Tests")]
 
-namespace PodRelay.Audio
+namespace TuneRelay.Audio
 {
     internal sealed class Host : IDisposable
     {
@@ -190,7 +190,7 @@ namespace PodRelay.Audio
                 var socket = e as SocketException ?? e.InnerException as SocketException;
                 if (socket?.SocketErrorCode == SocketError.AccessDenied)
                 {
-                    message = "Windows 阻止了网络连接 (10013)，请检查 PodRelay.Audio.exe 的专用网络权限。";
+                    message = "Windows 阻止了网络连接 (10013)，请检查 TuneRelay.Audio.exe 的专用网络权限。";
                     retry = false;
                 }
                 else
@@ -298,7 +298,7 @@ namespace PodRelay.Audio
                         ? Path.GetFullPath(args[1])
                         : Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA") ??
                                            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                                       "PodRelay");
+                                       "TuneRelay");
                 Directory.CreateDirectory(dir);
                 using (var guard = new FileStream(Path.Combine(dir, "audio.lock"), FileMode.OpenOrCreate,
                                                   FileAccess.ReadWrite, FileShare.ReadWrite))

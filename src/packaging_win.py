@@ -1,20 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 blackhker and contributors
 
-"""Build a per-user Windows Installer database and embed it in the EXE installer."""
+"""Build a standalone per-user MSI and embed the same package in the EXE installer."""
 import hashlib
 import ctypes as c
-import math
 import os
 from pathlib import Path
 import shutil
-import struct
+import subprocess
 import uuid
-import zlib
 
-from build import ROOT, SRC, VERSION, csc
+from build import ROOT, SRC, VERSION, PREVIOUS_NAME, csc
 
-NAMESPACE = uuid.UUID("054e1ec5-c118-49ad-91f0-f7595bb923a5")
 LEGACY = "{B97474EB-22D1-4162-8E93-A9558F0207D1}"
 LEGACY_UPGRADE = "{9F4BAD64-7EEC-4C7D-890A-F2FDD1170C57}"
 UPGRADE = "{3F00F857-49F5-40FB-9206-7336FCC1B9F1}"
@@ -40,31 +37,10 @@ def guid(namespace, name):
 
 
 def make_icon(path):
-    def chunk(kind, data):
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-
-    entries, images = [], []
-    sizes = (16, 24, 32, 48, 64, 128, 256)
-    offset = 6 + 16 * len(sizes)
-    for size in sizes:
-        pixels = bytearray()
-        for y in range(size):
-            pixels.append(0)
-            for x in range(size):
-                u, v = (x + .5) / size, (y + .5) / size
-                dx, dy = max(.26 - u, u - .74, 0), max(.26 - v, v - .74, 0)
-                alpha = max(0, min(1, (.225 - math.hypot(dx, dy)) * size + .5))
-                white = 0
-                for i, halfheight in enumerate((.055, .13, .21, .105, .055)):
-                    dist = math.hypot(u - (.265 + i * .118), max(abs(v - .5) - halfheight, 0))
-                    white = max(white, min(1, max(0, (.031 - dist) * size + .5)))
-                pixels.extend([int(c + (255-c)*white) for c in (67, 91, 211)] + [round(alpha*255)])
-        png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", size,size,8,6,0,0,0))
-        png += chunk(b"IDAT", zlib.compress(bytes(pixels),9)) + chunk(b"IEND", b"")
-        entries.append(struct.pack("<4B2H2I", size % 256, size % 256, 0, 0, 1, 32, len(png), offset))
-        images.append(png)
-        offset += len(png)
-    path.write_bytes(struct.pack("<3H", 0,1,len(entries)) + b"".join(entries + images))
+    # Render all Windows icon sizes from the same vector and color as the WPF header.
+    subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-File",
+                    str(SRC/"render_icon.ps1"), "-Source", str(SRC/"desktop/Main.xaml"),
+                    "-Output", str(path)], check=True, creationflags=subprocess.CREATE_NO_WINDOW)
 
 
 def compile_gui(stage, icon):
@@ -72,12 +48,12 @@ def compile_gui(stage, icon):
     libs = ["System.dll", "System.Core.dll", "System.Drawing.dll", "System.Windows.Forms.dll",
             "System.Security.dll", "System.Net.Http.dll", "System.Web.Extensions.dll", "System.Xaml.dll", "System.Xml.dll", "Microsoft.CSharp.dll"]
     libs += [wpf/(name+".dll") for name in ("WindowsBase", "PresentationCore", "PresentationFramework")]
-    csc(stage/"PodRelay.exe", [SRC/"Release.cs", *sorted((SRC/"desktop").glob("*.cs"))],
+    csc(stage/"TuneRelay.exe", [SRC/"Release.cs", *sorted((SRC/"desktop").glob("*.cs"))],
         [(SRC/"desktop/Main.xaml", "Main.xaml")], libs,
         ["/win32icon:"+str(icon), "/win32manifest:"+str(SRC/"desktop/app.manifest")])
 
 
-def make_installer(stage, work, icon):
+def make_installer(stage, work, icon, signer=None):
     import msilib as msi
     from msilib import schema, sequence
     # A rebuilt installer is a new product even when the visible version stays the
@@ -87,44 +63,58 @@ def make_installer(stage, work, icon):
     primary = guid(build_id, VERSION + "/primary")
     alternate = guid(build_id, VERSION + "/alternate")
     msi_path = work/"Primary.msi"
-    db = msi.init_database(str(msi_path), schema, "PodRelay", primary, VERSION, "PodRelay")
+    db = msi.init_database(str(msi_path), schema, "TuneRelay", primary, VERSION, "TuneRelay")
     summary = db.GetSummaryInformation(4)
     summary.SetProperty(msi.PID_WORDCOUNT, 10)  # Internal CAB, long names, per-user LUA package.
     summary.SetProperty(msi.PID_PAGECOUNT, 500)
     summary.Persist()
     msi.add_tables(db, sequence)
     msi.add_data(db, "Property", [("UpgradeCode", UPGRADE), ("ARPNOMODIFY","1"),
-        ("ARPPRODUCTICON","PodRelayIcon"), ("SecureCustomProperties","INSTALLDIR;KEEPLOGIN;LEGACYPRODUCTS;LOGINLINK;NEWER;PREVIOUS;SAVEDINSTALLDIR")])
+        ("ARPPRODUCTICON","TuneRelayIcon"),
+        ("ARPURLINFOABOUT","https://github.com/BLACKHKER/TuneRelay"),
+        ("SecureCustomProperties","INSTALLDIR;KEEPLOGIN;LEGACYPRODUCTS;LOGINLINK;PREVIOUSLOGINLINK;NEWER;PREVIOUS;SAVEDINSTALLDIR;PREVIOUSINSTALLDIR;WINDOWSBUILD")])
     msi.add_data(db, "Upgrade", [
         (LEGACY_UPGRADE, "1.0.0", "1.1.0", None, 256|512, None, "LEGACYPRODUCTS"),
         (UPGRADE, None, VERSION, None, 512, None, "PREVIOUS"),
         (UPGRADE, VERSION, None, None, 2, None, "NEWER")])
-    msi.add_data(db, "LaunchCondition", [("NOT NEWER OR Installed", "A newer PodRelay is already installed.")])
+    msi.add_data(db, "LaunchCondition", [
+        ("NOT NEWER OR Installed", "A newer TuneRelay is already installed."),
+        ("Installed OR (VersionNT64 AND WINDOWSBUILD >= 22000)", "TuneRelay requires Windows 11 x64 or later.")])
     # Repair and removal through Windows Settings must also resolve the saved directory.
-    install_key = r"Software\PodRelay\Installer"
-    msi.add_data(db, "RegLocator", [("SavedDirectory", 1, install_key, "Directory", 2 | 16)])
-    msi.add_data(db, "AppSearch", [("SAVEDINSTALLDIR","SavedDirectory"), ("LOGINLINK","StartupLinkFile")])
-    msi.add_data(db, "Signature", [("StartupLinkFile","PodRelay.lnk",None,None,None,None,None,None,None)])
-    msi.add_data(db, "DrLocator", [("StartupLinkFile",None,"[StartupFolder]",0)])
+    install_key = r"Software\TuneRelay\Installer"
+    msi.add_data(db, "RegLocator", [
+        ("SavedDirectory", 1, install_key, "Directory", 2 | 16),
+        ("PreviousDirectory", 1, "Software\\"+PREVIOUS_NAME+"\\Installer", "Directory", 2 | 16),
+        ("WindowsBuildNumber", 2, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber", 2 | 16)])
+    msi.add_data(db, "AppSearch", [("SAVEDINSTALLDIR","SavedDirectory"), ("LOGINLINK","StartupLinkFile"),
+        ("PREVIOUSINSTALLDIR","PreviousDirectory"), ("PREVIOUSLOGINLINK","PreviousStartupLinkFile"),
+        ("WINDOWSBUILD","WindowsBuildNumber")])
+    msi.add_data(db, "Signature", [(name, filename,None,None,None,None,None,None,None) for name, filename in
+        (("StartupLinkFile","TuneRelay.lnk"), ("PreviousStartupLinkFile",PREVIOUS_NAME+".lnk"))])
+    msi.add_data(db, "DrLocator", [(name,None,"[StartupFolder]",0) for name in
+        ("StartupLinkFile", "PreviousStartupLinkFile")])
     msi.add_data(db, "CustomAction", [
         ("UseSavedDirectory", 51, "INSTALLDIR", "[SAVEDINSTALLDIR]"),
+        ("UsePreviousDirectory", 51, "INSTALLDIR", "[PREVIOUSINSTALLDIR]"),
         ("PublishDirectory", 51, "ARPINSTALLLOCATION", "[INSTALLDIR]")])
     for table in ("InstallExecuteSequence", "InstallUISequence"):
-        view = db.OpenView("UPDATE "+table+" SET Sequence=250 WHERE Action='LaunchConditions'")
+        # Conditions depend on FindRelatedProducts (200) and AppSearch (400).
+        view = db.OpenView("UPDATE "+table+" SET Sequence=450 WHERE Action='LaunchConditions'")
         view.Execute(None)
         view.Close()
         msi.add_data(db, table, [("UseSavedDirectory","SAVEDINSTALLDIR AND NOT INSTALLDIR",750),
+                                 ("UsePreviousDirectory","PREVIOUSINSTALLDIR AND NOT INSTALLDIR",760),
                                  ("PublishDirectory",None,1010)])
     # Remove the previous location inside the same rollback transaction as the new install.
     view = db.OpenView("UPDATE InstallExecuteSequence SET Sequence=1501 WHERE Action='RemoveExistingProducts'")
     view.Execute(None)
     view.Close()
-    feature = msi.Feature(db, "Main", "PodRelay", "Windows system audio sender", 1)
+    feature = msi.Feature(db, "Main", "TuneRelay", "Windows system audio sender", 1)
     cab = msi.CAB("AppFiles")
     root = msi.Directory(db, cab, None, str(stage), "TARGETDIR", "SourceDir")
     local = msi.Directory(db, cab, root, "", "LocalAppDataFolder", ".")
     programs = msi.Directory(db, cab, local, "", "ProgramsRoot", "Programs")
-    install = msi.Directory(db, cab, programs, "", "INSTALLDIR", "PodRelay")
+    install = msi.Directory(db, cab, programs, "", "INSTALLDIR", "TuneRelay")
     msi.Directory(db, cab, root, "", "ProgramMenuFolder", ".")
     msi.Directory(db, cab, root, "", "StartupFolder", ".")
     dirs = {Path("."): install}
@@ -142,26 +132,26 @@ def make_installer(stage, work, icon):
                                uuid=guid(uuid.UUID(primary), rel.as_posix()))
         version, language = file_version(path)
         identifier = parent.add_file(path.name, version=version, language=language)
-        if rel.as_posix() == "PodRelay.exe":
+        if rel.as_posix() == "TuneRelay.exe":
             exe_component, exe_file = name, identifier
     # The desktop manages the login shortcut while running. Re-evaluate its current state on repair.
     component_names["LoginEntry"] = "login shortcut"
     msi.add_data(db, "Component", [("LoginEntry",guid(uuid.UUID(primary),"login shortcut"),"StartupFolder",
-        256|64|4,"(KEEPLOGIN OR LOGINLINK) AND (PREVIOUS OR LEGACYPRODUCTS OR Installed)","LoginMarker")])
+        256|64|4,"(KEEPLOGIN OR LOGINLINK OR PREVIOUSLOGINLINK) AND (PREVIOUS OR LEGACYPRODUCTS OR Installed)","LoginMarker")])
     msi.add_data(db, "FeatureComponents", [("Main","LoginEntry")])
     msi.add_data(db, "Registry", [
         ("InstalledDirectory",1,install_key,"Directory","[INSTALLDIR]",exe_component),
         ("LoginMarker",1,install_key,"LoginShortcut","#1","LoginEntry")])
     msi.add_data(db, "Shortcut", [
-        ("MainShortcut","ProgramMenuFolder","PodRelay",exe_component,
-         "[INSTALLDIR]PodRelay.exe",None,"PodRelay",None,"PodRelayIcon",0,1,"INSTALLDIR"),
-        ("LoginShortcut","StartupFolder","PodRelay","LoginEntry",
-         "[INSTALLDIR]PodRelay.exe","--tray","PodRelay",None,"PodRelayIcon",0,1,"INSTALLDIR")])
-    msi.add_data(db, "Icon", [("PodRelayIcon", msi.Binary(str(icon)))])
-    msi.add_data(db, "RemoveFile", [("RemoveLoginShortcut", exe_component, "PodRelay.lnk", "StartupFolder", 2)])
+        ("MainShortcut","ProgramMenuFolder","TuneRelay",exe_component,
+         "[INSTALLDIR]TuneRelay.exe",None,"TuneRelay",None,"TuneRelayIcon",0,1,"INSTALLDIR"),
+        ("LoginShortcut","StartupFolder","TuneRelay","LoginEntry",
+         "[INSTALLDIR]TuneRelay.exe","--tray","TuneRelay",None,"TuneRelayIcon",0,1,"INSTALLDIR")])
+    msi.add_data(db, "Icon", [("TuneRelayIcon", msi.Binary(str(icon)))])
+    msi.add_data(db, "RemoveFile", [("RemoveLoginShortcut", exe_component, "TuneRelay.lnk", "StartupFolder", 2)])
     # Let the running desktop restore its mute lease before MSI costs locked files.
-    msi.add_data(db, "CustomAction", [("ClosePodRelay", 18 | 64, exe_file, "--exit")])
-    msi.add_data(db, "InstallExecuteSequence", [("ClosePodRelay", "Installed", 1300)])
+    msi.add_data(db, "CustomAction", [("CloseTuneRelay", 18 | 64, exe_file, "--exit")])
+    msi.add_data(db, "InstallExecuteSequence", [("CloseTuneRelay", "Installed", 1300)])
     cabinet = work/"AppFiles.cab"
     msi.FCICreate(str(cabinet), cab.files)
     msi.add_data(db, "Media", [(1,cab.index,None,"#AppFiles",None,None)])
@@ -191,16 +181,25 @@ def make_installer(stage, work, icon):
     del view
     db.Commit()
     db.Close()
+    # Sign only after both databases are complete, before either is embedded or exported.
+    if signer:
+        signer(msi_path)
+        signer(second)
+    standalone = ROOT / ("TuneRelay-Setup-"+VERSION+"-x64.msi")
+    shutil.copyfile(msi_path, standalone)
+    print(standalone)
     ids = work/"PackageIds.cs"
     ids.write_text(
         'internal static class PackageIds {\n' +
         "".join(f'    internal const string {key} = "{value}";\n' for key, value in (
             ("Primary",primary), ("Alternate",alternate), ("Legacy",LEGACY),
-            ("LegacyExe",guid(NAMESPACE,"PodRelay.exe")), ("Upgrade",UPGRADE), ("LegacyUpgrade",LEGACY_UPGRADE))) + "}\n",
+            ("LegacyExe","{A8F028FE-9D12-5BB4-89BE-8B229B091E50}"), ("Upgrade",UPGRADE), ("LegacyUpgrade",LEGACY_UPGRADE))) + "}\n",
         encoding="utf-8")
-    output = ROOT / ("PodRelay-Setup-"+VERSION+"-x64.exe")
+    output = ROOT / ("TuneRelay-Setup-"+VERSION+"-x64.exe")
     csc(output, [SRC/"Release.cs", *sorted((SRC/"installer").glob("*.cs")), ids],
         [(msi_path,"Primary.msi"),(second,"Alternate.msi")],
         ["System.dll","System.Core.dll","System.Drawing.dll","System.Windows.Forms.dll"],
         ["/win32icon:"+str(icon), "/win32manifest:"+str(SRC/"desktop/app.manifest")])
+    if signer:
+        signer(output)
     print(output)

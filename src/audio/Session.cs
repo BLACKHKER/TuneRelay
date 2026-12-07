@@ -9,9 +9,9 @@ using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading;
-using static PodRelay.Audio.Wire;
+using static TuneRelay.Audio.Wire;
 
-namespace PodRelay.Audio
+namespace TuneRelay.Audio
 {
     internal sealed class SessionOptions
     {
@@ -241,7 +241,7 @@ namespace PodRelay.Audio
                         var peerInfo =
                             Map("ID", uuid, "DeviceType", 0, "ClockID", clockId, "SupportsClockPortMatchingOverride",
                                 false, "Addresses", new[] { local.ToString() });
-                        var setup = Map("deviceID", sender, "macAddress", sender, "name", "PodRelay", "model",
+                        var setup = Map("deviceID", sender, "macAddress", sender, "name", "TuneRelay", "model",
                                         "WindowsPC", "sourceVersion", Channel.UserAgent.Split('/')[1], "sessionUUID",
                                         uuid, "timingProtocol", mode, "isMultiSelectAirPlay", true,
                                         "groupContainsGroupLeader", false, "senderSupportsRelay", false);

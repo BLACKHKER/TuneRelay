@@ -11,16 +11,16 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-[assembly:AssemblyTitle("PodRelay 安装程序")]
-[assembly:AssemblyProduct("PodRelay")]
+[assembly:AssemblyTitle("TuneRelay 安装程序")]
+[assembly:AssemblyProduct("TuneRelay")]
 
 internal static class Setup
 {
-    private static readonly string Log = Path.Combine(Path.GetTempPath(), "PodRelay-install.log");
+    private static readonly string Log = Path.Combine(Path.GetTempPath(), "TuneRelay-install.log");
 
     private static void VerifyPayload(string target)
     {
-        foreach (string relative in new[] { "PodRelay.exe", @"engine\PodRelay.Audio.exe", @"engine\PodRelay.Native.dll", "LICENSE", "NOTICE" })
+        foreach (string relative in new[] { "TuneRelay.exe", @"engine\TuneRelay.Audio.exe", @"engine\TuneRelay.Native.dll", "LICENSE", "NOTICE" })
         {
             string path = Path.Combine(target, relative);
             if (!File.Exists(path))
@@ -43,7 +43,7 @@ internal static class Setup
             throw new IOException("所选位置是文件。请选择文件夹。");
         string sid;
         using (WindowsIdentity user = WindowsIdentity.GetCurrent()) sid = user.User.Value;
-        using (var mutex = new Mutex(false, @"Local\PodRelay.Setup." + sid))
+        using (var mutex = new Mutex(false, @"Local\TuneRelay.Setup." + sid))
         {
             try
             {
@@ -59,11 +59,13 @@ internal static class Setup
                 string code = InstallerPackage.SelectProduct(current, target);
                 bool repair = current != null && current.Code == code;
                 bool keepLogin = current != null &&
-                                 File.Exists(Path.Combine(
-                                     Environment.GetFolderPath(Environment.SpecialFolder.Startup), "PodRelay.lnk"));
-                string work = Path.Combine(Path.GetTempPath(), "PodRelay-" + Guid.NewGuid().ToString("N"));
+                                 (File.Exists(Path.Combine(
+                                     Environment.GetFolderPath(Environment.SpecialFolder.Startup), "TuneRelay.lnk")) ||
+                                  File.Exists(Path.Combine(
+                                     Environment.GetFolderPath(Environment.SpecialFolder.Startup), Release.PreviousName + ".lnk")));
+                string work = Path.Combine(Path.GetTempPath(), "TuneRelay-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(work);
-                string msi = Path.Combine(work, "PodRelay.msi");
+                string msi = Path.Combine(work, "TuneRelay.msi");
                 try
                 {
                     InstallerPackage.Extract(msi, code);
@@ -109,23 +111,23 @@ internal static class Setup
                 if (args[i] == "--quiet")
                     continue;
                 if (args[i] != "--install-dir" || requested != null || i + 1 == args.Length)
-                    throw new ArgumentException("用法：PodRelay-Setup.exe [--quiet] [--install-dir \"完整路径\"]");
+                    throw new ArgumentException("用法：TuneRelay-Setup.exe [--quiet] [--install-dir \"完整路径\"]");
                 requested = InstallerPackage.NormalizeDirectory(args[++i]);
             }
             if (Environment.OSVersion.Version.Build < 22000)
             {
                 if (!quiet)
-                    MessageBox.Show("此版本的系统声音采集需要 Windows 11 x64。", "PodRelay");
+                    MessageBox.Show("此版本的系统声音采集需要 Windows 11 x64。", "TuneRelay");
                 return 1633;
             }
             var current = InstallerPackage.FindInstalled();
-            string target = requested ?? (current == null ? InstallerPackage.DefaultDirectory : current.Directory);
+            string target = requested ?? InstallerPackage.SuggestedDirectory(current);
             return quiet ? Install(target) : Wizard(current, target);
         }
         catch (Exception error)
         {
             if (!quiet)
-                MessageBox.Show(error.Message, "PodRelay", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(error.Message, "TuneRelay", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return error is ArgumentException ? 87 : 1;
         }
     }
@@ -142,17 +144,17 @@ internal static class Setup
     private static int Wizard(InstalledProduct current, string initialDirectory)
     {
         Application.EnableVisualStyles();
-        using (var form = new Form { Text = "安装 PodRelay " + Release.Version, StartPosition = FormStartPosition.CenterScreen,
+        using (var form = new Form { Text = "安装 TuneRelay " + Release.Version, StartPosition = FormStartPosition.CenterScreen,
                                      FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false,
                                      MinimizeBox = false, ClientSize = new Size(546, 274),
                                      AutoScaleDimensions = new SizeF(96, 96), AutoScaleMode = AutoScaleMode.Dpi,
-                                     Font = new Font("Microsoft YaHei UI", 9), BackColor = Color.White })
+                                     Font = new Font("Microsoft YaHei UI", 9), BackColor = Color.FromArgb(244, 247, 243) })
         {
             form.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-            var title = new Label { Text = "PodRelay", Font = new Font("Segoe UI", 21, FontStyle.Bold),
+            var title = new Label { Text = "TuneRelay", Font = new Font("Segoe UI", 21, FontStyle.Bold),
                                     AutoSize = true, Location = new Point(20, 12) };
             var detail = new Label { Text = "将 Windows 系统声音发送到 HomePod。", AutoSize = true,
-                                     Location = new Point(23, 62), ForeColor = Color.FromArgb(57, 67, 91) };
+                                     Location = new Point(23, 62), ForeColor = Color.FromArgb(101, 120, 109) };
             var label =
                 new Label { Text = "安装位置(&D)", AutoSize = true, Location = new Point(23, 101), TabIndex = 0 };
             var directory =
@@ -161,13 +163,13 @@ internal static class Setup
             var browse = new Button { Text = "浏览…", Bounds = new Rectangle(437, 122, 85, 30), TabIndex = 2 };
             var status = new Label { Bounds = new Rectangle(23, 158, 500, 47), ForeColor = detail.ForeColor };
             string hint = current == null ? "为当前 Windows 用户安装。"
-                                          : "已检测到 PodRelay。选择其他文件夹可迁移程序，并保留音箱和自启设置。";
+                                          : "已检测到 TuneRelay。选择其他文件夹可迁移程序，并保留音箱和自启设置。";
             status.Text = hint;
-            var launch = new CheckBox { Text = "安装完成后打开 PodRelay", Checked = true, AutoSize = true,
+            var launch = new CheckBox { Text = "安装完成后打开 TuneRelay", Checked = true, AutoSize = true,
                                         Location = new Point(24, 226), TabIndex = 3 };
             var action = new Button { Text = ActionText(current, initialDirectory),
                                       Bounds = new Rectangle(419, 215, 103, 36),
-                                      BackColor = Color.FromArgb(67, 91, 211),
+                                      BackColor = Color.FromArgb(28, 124, 103),
                                       FlatStyle = FlatStyle.Flat,
                                       ForeColor = Color.White,
                                       TabIndex = 4 };
@@ -201,7 +203,7 @@ internal static class Setup
             directory.TextChanged += (s, e) => validate();
             browse.Click += (s, e) =>
             {
-                using (var picker = new FolderBrowserDialog { Description = "选择 PodRelay 的安装文件夹",
+                using (var picker = new FolderBrowserDialog { Description = "选择 TuneRelay 的安装文件夹",
                                                               ShowNewFolderButton = true })
                 {
                     string start = normalized;
@@ -238,14 +240,14 @@ internal static class Setup
                         {
                             try
                             {
-                                Process.Start(new ProcessStartInfo(Path.Combine(target, "PodRelay.exe")) {
+                                Process.Start(new ProcessStartInfo(Path.Combine(target, "TuneRelay.exe")) {
                                     WorkingDirectory = target, UseShellExecute = false
                                 });
                             }
                             catch (Exception error)
                             {
-                                MessageBox.Show(form, "安装已完成。打开 PodRelay 时遇到问题。\r\n" + error.Message,
-                                                "PodRelay");
+                                MessageBox.Show(form, "安装已完成。打开 TuneRelay 时遇到问题。\r\n" + error.Message,
+                                                "TuneRelay");
                             }
                         }
                         busy = false;

@@ -19,7 +19,7 @@ class VolumeTests(unittest.TestCase):
         receiver = Receiver("NTP", password="3939", volume_read=read, volume_write=writable)
         self.addCleanup(receiver.stack.close)
         with tempfile.TemporaryDirectory() as temp:
-            proc = subprocess.Popen([str((args.app / "engine/PodRelay.Audio.exe").resolve()), "--state-dir", temp],
+            proc = subprocess.Popen([str((args.app / "engine/TuneRelay.Audio.exe").resolve()), "--state-dir", temp],
                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     encoding="utf-8", creationflags=subprocess.CREATE_NO_WINDOW)
             output = queue.Queue()

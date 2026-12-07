@@ -8,11 +8,11 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Web.Script.Serialization;
 
-namespace PodRelay.Audio
+namespace TuneRelay.Audio
 {
     internal static unsafe class Native
     {
-        private const string Dll = "PodRelay.Native.dll";
+        private const string Dll = "TuneRelay.Native.dll";
         [DllImport(Dll)]
         internal static extern int AudioOpen(out IntPtr handle);
         [DllImport(Dll)]

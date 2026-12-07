@@ -1,13 +1,23 @@
-# PodRelay 0.0.4
+# TuneRelay 0.1.0
 
 SPDX-License-Identifier: GPL-3.0-only
 
 把 Windows 11 x64 上正在播放的系统声音通过 AirPlay 2 发送到一台 HomePod。浏览器、音乐播放器和游戏都可以继续使用各自的播放控件。
 
+## 0.1.0 外观更新
+
+项目统一命名为 TuneRelay，保留暖白青绿 UI，图标采用“T + 传递箭头”。窗口、托盘、快捷方式和安装 EXE 使用同一套新图标。构建时直接从界面的矢量图形生成 16～256 像素的 Windows 图标，确保界面标识与程序图标一致。
+
+保留音量即时调节、基于 Release 清单的更新检查，以及 GPL-3.0-only 许可。
+
+主界面采用紧凑布局，设备选择、连接和音量集中在一张卡片中。设备列表默认只显示名称，悬停可查看地址、型号和设备版本；手动输入 IP、登录自启、播放密码和时钟模式收在「更多设置」。右侧不显示滚动条，缩小窗口或展开设置时仍可用滚轮、触控及键盘操作访问下方内容。
+
+安装向导沿用原有升级标识，可替换改名前的安装版，并保留登录自启。首次运行会迁移旧版音箱、加密密码及连接设置到 `%LOCALAPPDATA%\TuneRelay`，已有 TuneRelay 设置时不会覆盖；源码中唯一保留的旧产品名称常量仅供兼容迁移使用。旧安装文件夹以旧产品名结尾时，向导默认改用同级的 `TuneRelay` 文件夹，自定义安装位置仍可自行选择。
+
 ## 安装和首次播放
 
-1. 双击 **PodRelay-Setup-0.0.4-x64.exe**。在「安装位置」输入文件夹路径，或点「浏览」选择，然后点「安装」。默认位置为 `%LOCALAPPDATA%\Programs\PodRelay`。安装后可以从开始菜单打开。使用免安装版时，解压 **PodRelay-Portable-0.0.4-x64.zip** 到所选文件夹，运行其中的 **PodRelay.exe**。
-2. 让电脑和音箱接入同一局域网。打开 PodRelay，选择音箱并点 **连接并播放**。列表会显示设备名称、地址以及设备广播的软件版本。也可以点 **输入 IP** 手动连接，默认端口为 7000。
+1. 双击 **TuneRelay-Setup-0.1.0-x64.exe**。在「安装位置」输入文件夹路径，或点「浏览」选择，然后点「安装」。默认位置为 `%LOCALAPPDATA%\Programs\TuneRelay`。安装后可以从开始菜单打开。使用免安装版时，解压 **TuneRelay-Portable-0.1.0-x64.zip** 到所选文件夹，运行其中的 **TuneRelay.exe**。
+2. 让电脑和音箱接入同一局域网。打开 TuneRelay，选择音箱并点 **连接并播放**。列表默认只显示设备名称，地址和设备版本可悬停查看。也可以展开 **更多设置**，点 **通过 IP 添加** 手动连接，默认端口为 7000。
 3. 在电脑上播放音乐或视频。在 **HomePod 音量** 区域查看音箱音量并拖动滑块调节，也可以在音箱上调节。点 **断开连接** 即可结束投放。
 
 ## HomePod 音量
@@ -18,14 +28,14 @@ SPDX-License-Identifier: GPL-3.0-only
 
 ## 更改已安装的位置
 
-再次打开 **PodRelay-Setup-0.0.4-x64.exe**，向导会显示已登记的位置。选择新文件夹后点 **迁移安装**。开始菜单入口和已启用的登录自启快捷方式会指向新位置。音箱、密码和自动连接偏好保存在当前账户的应用数据目录，迁移后可以继续使用。
+再次打开 **TuneRelay-Setup-0.1.0-x64.exe**，向导会显示已登记的位置。选择新文件夹后点 **迁移安装**。开始菜单入口和已启用的登录自启快捷方式会指向新位置。音箱、密码和自动连接偏好保存在当前账户的应用数据目录，迁移后可以继续使用。
 
 0.0.1 是 C# 版的起始版本号。向导也能识别原先的 1.0.0 和 1.1.0 安装版。在原目录点 **更新安装** 可直接升级。
 
 需要静默安装时，可以在 PowerShell 中指定完整路径。
 
 ```powershell
-Start-Process -FilePath .\PodRelay-Setup-0.0.4-x64.exe -ArgumentList '--quiet --install-dir "D:\音频软件\PodRelay"' -Wait
+Start-Process -FilePath .\TuneRelay-Setup-0.1.0-x64.exe -ArgumentList '--quiet --install-dir "D:\音频软件\TuneRelay"' -Wait
 ```
 
 ## 0.0.3 安装修复
@@ -36,15 +46,17 @@ Start-Process -FilePath .\PodRelay-Setup-0.0.4-x64.exe -ArgumentList '--quiet --
 
 ## 检查更新
 
-程序启动时会在后台检查 [BLACKHKER/PodRelay 的最新正式 Release](https://github.com/BLACKHKER/PodRelay/releases)，持续运行时每隔六小时再检查。主界面底部也可以手动点 **检查更新**。优先通过 Release 附件直链下载 `update.json`，不消耗 GitHub REST API 的匿名请求额度。仅在旧 Release 缺少清单（404）时回退到 API；API 限流时显示 GitHub 返回的恢复时间，并在本次运行中停止提前重试 API。上传清单后即使 API 仍在限流，也可继续检查。
+程序启动时会在后台检查 [BLACKHKER/TuneRelay 的最新正式 Release](https://github.com/BLACKHKER/TuneRelay/releases)，持续运行时每隔六小时再检查。主界面底部也可以手动点 **检查更新**。优先通过 Release 附件直链下载 `update.json`，不消耗 GitHub REST API 的匿名请求额度。仅在旧 Release 缺少清单（404）时回退到 API；API 限流时显示 GitHub 返回的恢复时间，并在本次运行中停止提前重试 API。上传清单后即使 API 仍在限流，也可继续检查。
 
-失败时会区分发布信息、HTTP、超时、DNS、代理和网络权限等原因；完整详情可通过更新状态的鼠标悬停提示查看，也会保存在 `%LOCALAPPDATA%\PodRelay\updates.log`。检查失败仍可正常投放。
+失败时会区分发布信息、HTTP、超时、DNS、代理和网络权限等原因；完整详情可通过更新状态的鼠标悬停提示查看，也会保存在 `%LOCALAPPDATA%\TuneRelay\updates.log`。检查失败仍可正常投放。
 
 发现新版本时显示 **↑ 更新到版本号**。点击并确认后，应用下载完整安装包，显示进度，并允许取消。只有大小和清单（或 API）提供的 SHA-256 都校验通过后，才会打开安装向导，同时退出当前程序、停止投放并恢复本机静音状态。下载失败或取消时继续使用当前版本。
 
-安装版向导会读取原安装位置和设置，点 **更新安装** 完成升级，默认安装完成后重新打开 PodRelay。便携版同样下载安装 EXE 并进入安装流程；如要继续使用便携方式，请从 Release 手动下载 ZIP 解压替换。
+自动更新优先使用 `TuneRelay-Setup-版本-x64.exe`，没有 EXE 时也支持同名的 `.msi`。两种安装包都检查官方仓库固定版本地址、大小及 SHA-256，MSI 校验通过后交给系统 Windows Installer 安装。安装版向导会读取原安装位置和设置，点 **更新安装** 完成升级，默认安装完成后重新打开 TuneRelay；MSI 完成后可从开始菜单打开程序。便携版同样下载安装包并进入安装流程；如要继续使用便携方式，请从 Release 手动下载 ZIP 解压替换。
 
-发布者需在公开仓库创建正式 Release（非草稿、非预发布），标签使用 `v0.0.4` 这样的三段版本号，并设为 Latest。把同一次构建生成的 **安装 EXE、便携 ZIP、update.json** 一起上传为 Release 附件，清单必须保持名称 `update.json`。清单记录安装包的准确大小、SHA-256 和固定版本下载地址；重新构建 EXE 后也要替换清单。仅推送 Git 标签不会提供应用更新。已安装旧构建的用户需手动安装一次这版 0.0.4，才能优先使用清单检查。
+发布者需在公开仓库创建正式 Release（非草稿、非预发布），标签使用 `v0.1.0` 这样的三段版本号，并设为 Latest。把同一次构建生成的 **安装 EXE、安装 MSI、便携 ZIP、update.json** 一起上传为 Release 附件，清单必须保持名称 `update.json`。清单记录 EXE 和 MSI 的准确大小、SHA-256 和固定版本下载地址；重新构建后也要替换清单。标签和附件的版本号必须一致。仅推送 Git 标签不会提供应用更新。改名前的程序只识别旧名称安装包，首次改名升级请手动运行 TuneRelay 安装包；以后按新名称发布即可使用应用内更新。同为 0.1.0 的旧构建也需手动运行新安装包。
+
+如果旧客户端提示“新版本尚未上传安装包”，先确认正在运行的名称是否仍是改名前的产品。旧客户端的文件名匹配逻辑无法通过新版源码修改远程生效，需要手动安装 TuneRelay 完成首次迁移。新版遇到附件缺失、命名或版本不一致时，会明确提示预期 EXE/MSI 名称；便携 ZIP 不能用于自动安装。若选择只发布 MSI，还需同步从 `update.json` 的 `assets` 中移除未发布的 EXE 记录，避免清单引用不存在的附件；不要更改保留附件的大小或摘要。
 
 ## 静音、重连和自启
 
@@ -54,10 +66,10 @@ Start-Process -FilePath .\PodRelay-Setup-0.0.4-x64.exe -ArgumentList '--quiet --
 
 ## 连接问题
 
-- 如发现列表为空，可先点 **刷新**，或手动填写局域网 IPv4 地址。Windows 出现网络授权提示时，允许 PodRelay 的音频进程 **PodRelay.Audio.exe** 访问使用 HomePod 的专用网络。日志中的 **10013** 表示 Windows 拒绝了套接字操作。
-- 如提示配对被拒绝，在 iPhone 的 **家庭 → 家庭设置 → 扬声器与电视** 中检查访问方式。此发送端支持同一网络访问和扬声器播放密码。家庭中设了播放密码时，在 PodRelay 的 **连接选项** 中填写。成功连接后，密码通过当前 Windows 用户的 DPAPI 加密保存。[Apple 的 HomePod 访问设置说明](https://support.apple.com/zh-hans/guide/homepod/apdb68d3dec5/homepod)
-- 默认先协商 NTP 时钟，在时钟或音频会话协商失败时尝试 PTP。如果界面显示正在投放，但播放音乐或视频时音箱没有声音，可核对音箱音量，再断开连接，在 **连接选项 → 时钟模式** 中选择 PTP 后重连。
-- 应用设置和日志保存在 `%LOCALAPPDATA%\PodRelay`，其中 `audio.log` 记录配对、协商和断线信息，`updates.log` 记录更新失败详情。“打开日志”按钮已在界面隐藏。安装版可从 Windows **设置 → 应用 → 已安装的应用** 中卸载。
+- 如发现列表为空，可先点 **刷新**，或在 **更多设置 → 通过 IP 添加** 中填写局域网 IPv4 地址。Windows 出现网络授权提示时，允许 TuneRelay 的音频进程 **TuneRelay.Audio.exe** 访问使用 HomePod 的专用网络。日志中的 **10013** 表示 Windows 拒绝了套接字操作。
+- 如提示配对被拒绝，在 iPhone 的 **家庭 → 家庭设置 → 扬声器与电视** 中检查访问方式。此发送端支持同一网络访问和扬声器播放密码。家庭中设了播放密码时，在 TuneRelay 的 **更多设置** 中填写。成功连接后，密码通过当前 Windows 用户的 DPAPI 加密保存。[Apple 的 HomePod 访问设置说明](https://support.apple.com/zh-hans/guide/homepod/apdb68d3dec5/homepod)
+- 默认先协商 NTP 时钟，在时钟或音频会话协商失败时尝试 PTP。如果界面显示正在投放，但播放音乐或视频时音箱没有声音，可核对音箱音量，再断开连接，在 **更多设置 → 时钟模式** 中选择 PTP 后重连。
+- 应用设置和日志保存在 `%LOCALAPPDATA%\TuneRelay`，其中 `audio.log` 记录配对、协商和断线信息，`updates.log` 记录更新失败详情。“打开日志”按钮已在界面隐藏。安装版可从 Windows **设置 → 应用 → 已安装的应用** 中卸载。
 
 ## 源码与构建
 
@@ -69,9 +81,34 @@ Start-Process -FilePath .\PodRelay-Setup-0.0.4-x64.exe -ArgumentList '--quiet --
 py -3.12 -B src\build.py
 ```
 
-默认清单对应标签 `v0.0.4`；如果 GitHub 的标签不带 `v`，使用 `py -3.12 -B src\build.py --tag 0.0.4` 构建，确保清单地址与实际标签一致。
+默认清单对应标签 `v0.1.0`；如果 GitHub 的标签不带 `v`，使用 `py -3.12 -B src\build.py --tag 0.1.0` 构建，确保清单地址与实际标签一致。
 
-安装 EXE、免安装 ZIP 和 `update.json` 都会写入项目根目录。软件包含三个程序文件，即 `PodRelay.exe`、`engine\PodRelay.Audio.exe` 和 `engine\PodRelay.Native.dll`，并随附 `LICENSE` 和 `NOTICE`。此构建未做代码签名。
+安装 EXE、独立 MSI、免安装 ZIP 和 `update.json` 都会写入项目根目录。软件包含三个程序文件，即 `TuneRelay.exe`、`engine\TuneRelay.Audio.exe` 和 `engine\TuneRelay.Native.dll`，并随附 `LICENSE` 和 `NOTICE`。默认构建未做代码签名。
+
+## MSI 安装与微软商店
+
+`TuneRelay-Setup-0.1.0-x64.msi` 是独立、完整的离线安装包，不需要外部 CAB，也不会在安装时下载程序文件。它与同次构建的 EXE 内置主 MSI 完全一致，共用产品和升级标识，EXE 与 MSI 安装方式可以相互升级。默认安装到当前用户的 `%LOCALAPPDATA%\Programs\TuneRelay`，创建开始菜单入口，并在 Windows 的已安装应用中登记。MSI 自身检查 Windows 11 x64 要求；安装完成后从开始菜单打开程序。
+
+在 PowerShell 中静默安装、指定位置、修复和卸载：
+
+```powershell
+msiexec.exe /i ".\TuneRelay-Setup-0.1.0-x64.msi" /qn /norestart /L*v ".\TuneRelay-install.log"
+msiexec.exe /i ".\TuneRelay-Setup-0.1.0-x64.msi" INSTALLDIR="D:\音频软件\TuneRelay" /qn /norestart
+msiexec.exe /i ".\TuneRelay-Setup-0.1.0-x64.msi" REINSTALL=ALL REINSTALLMODE=vamus /qn /norestart
+msiexec.exe /x ".\TuneRelay-Setup-0.1.0-x64.msi" /qn /norestart
+```
+
+返回码 `0` 表示成功，`3010` 表示成功但需要重启。修复应使用安装该构建时的 MSI；同版本重新构建会生成新的产品标识，运行新包时执行替换升级。需要交互选择安装路径时，可继续使用 EXE 安装向导。直接运行 MSI 时也会恢复已登记的位置，并在旧版启用了登录自启时保留自启。
+
+微软商店支持传统 MSI/EXE 路线。在 Partner Center 选择 MSI，填写已签名 MSI 的固定版本 HTTPS 下载直链，并将支持的系统设为 Windows 11、架构设为 x64。商店会使用 `/qn` 静默安装。下载地址可使用公开 GitHub Release 的固定标签附件地址，例如 `https://github.com/BLACKHKER/TuneRelay/releases/download/v0.1.0/TuneRelay-Setup-0.1.0-x64.msi`；这只是发布地址格式，文件需由发布者实际上传。提交后该 URL 对应文件不能再替换，后续构建应提升版本并使用新 URL。参见[安装包要求](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msi/app-package-requirements)和[商店安装包填写说明](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msi/upload-app-packages)。
+
+提交 MSI/EXE 前，安装包及内部所有 EXE/DLL 都必须具有受信任 CA 颁发的代码签名；商店不会为这条路线自动签名，自签名证书不能满足商店要求。目前默认生成的包未签名，可本地测试，尚不能直接按签名要求提审。已有可用代码签名证书时，将证书配置在 Windows 当前用户的 `My` 证书存储中，再运行：
+
+```powershell
+py -3.12 -B src\build.py --sign-thumbprint "证书的40位SHA1指纹"
+```
+
+构建脚本通过 Windows SDK 的 SignTool，先签名并验证所有程序 EXE/DLL，再封装并签名两个内置 MSI，最后签名安装 EXE 并生成匹配的 ZIP 和更新清单。使用 SHA-256 文件摘要及 RFC 3161 时间戳，默认时间戳服务为 `http://timestamp.digicert.com`，可通过 `--timestamp-url` 指定其他服务。签名构建需要访问证书提供程序和时间戳服务；签名或验证失败会中止。仅对最终 MSI 单独签名不能补上内部 EXE/DLL 的签名。参见[微软代码签名说明](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options)。
 
 ## 开源协议
 
@@ -96,8 +133,8 @@ Copyright (C) 2026 blackhker and contributors。
 下面的命令从 EXE 提取内置 MSI 和实际软件文件，逐文件核对免安装 ZIP，然后在本机回环地址上验证配对、音频解密、时钟、重传、断开恢复和桌面程序的自动重连。
 
 ```powershell
-py -3.12 -B src\tests\verify_package.py PodRelay-Setup-0.0.4-x64.exe PodRelay-Portable-0.0.4-x64.zip .check\app --manifest update.json
-.\src\tests\verify_location.ps1 -Installer .\PodRelay-Setup-0.0.4-x64.exe -App .check\app
+py -3.12 -B src\tests\verify_package.py TuneRelay-Setup-0.1.0-x64.exe TuneRelay-Portable-0.1.0-x64.zip .check\app --manifest update.json --msi TuneRelay-Setup-0.1.0-x64.msi
+.\src\tests\verify_location.ps1 -Installer .\TuneRelay-Setup-0.1.0-x64.exe -App .check\app -Msi .\TuneRelay-Setup-0.1.0-x64.msi
 py -3.12 -B src\tests\verify_audio.py --app .check\app
 py -3.12 -B src\tests\verify_desktop.py --app .check\app
 py -3.12 -B src\tests\verify_updates.py
@@ -107,7 +144,7 @@ py -3.12 -B src\tests\verify_volume.py --app .check\app
 如保留了旧版免安装包，可以复测同一组性能指标。
 
 ```powershell
-py -3.12 -B src\tests\verify_audio.py --app .check\app --benchmark-against .\PodRelay-Portable-1.0.0-x64.zip
+py -3.12 -B src\tests\verify_audio.py --app .check\app --benchmark-against .\previous-portable.zip
 ```
 
 本机用新版发现了一台广播版本 **27.2.1** 的 HomePod mini。Windows 虚拟输出静音期间，本地接收端仍能从加密音频中解出 997 Hz 测试音。测试环境限制了到实体音箱的 TCP 连接，Windows 返回 10013，实机出声仍待验证。

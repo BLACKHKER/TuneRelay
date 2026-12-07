@@ -7,7 +7,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 
-namespace PodRelay.Audio
+namespace TuneRelay.Audio
 {
     // The receiver owns the volume; PCM samples and the Windows mixer are unchanged.
     internal sealed class SpeakerVolume

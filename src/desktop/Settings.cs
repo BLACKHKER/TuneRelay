@@ -9,7 +9,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Web.Script.Serialization;
 
-namespace PodRelay
+namespace TuneRelay
 {
     public sealed class Receiver
     {
@@ -20,11 +20,13 @@ namespace PodRelay
         public string model { get; set; }
         public string version { get; set; }
         public string Key { get { return String.IsNullOrEmpty(id) ? host + ":" + port : id; } }
-        public override string ToString()
-        {
-            string address = host + (port == 7000 ? "" : ":" + port);
-            return name + "   ·   " + address + (String.IsNullOrWhiteSpace(version) ? "" : "   ·   " + version);
-        }
+        [ScriptIgnore]
+        public string DisplayName { get { return String.IsNullOrWhiteSpace(name) || name == host ? "HomePod" : name; } }
+        [ScriptIgnore]
+        public string Details { get { return "地址：" + host + ":" + port +
+            (String.IsNullOrWhiteSpace(model) ? "" : "\n型号：" + model) +
+            (String.IsNullOrWhiteSpace(version) ? "" : "\n设备版本：" + version); } }
+        public override string ToString() { return DisplayName; }
     }
 
     public sealed class Preferences
@@ -44,12 +46,29 @@ namespace PodRelay
         internal static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
         internal static readonly string DirectoryPath = Path.Combine(
             Environment.GetEnvironmentVariable("LOCALAPPDATA") ??
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PodRelay");
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TuneRelay");
+        internal static readonly string PreviousDirectoryPath = Path.Combine(
+            Path.GetDirectoryName(DirectoryPath), Release.PreviousName);
         private static string FilePath { get { return Path.Combine(DirectoryPath, "settings.json"); } }
+
+        private static void MigratePreviousProfile()
+        {
+            // Never overwrite preferences already saved by the renamed application.
+            if (File.Exists(FilePath)) return;
+            string previous = Path.Combine(PreviousDirectoryPath, "settings.json");
+            if (!File.Exists(previous)) return;
+            Directory.CreateDirectory(DirectoryPath);
+            File.Copy(previous, FilePath, false);
+            // Move a crash recovery record once; a stale copy could undo a later mute.
+            string lease = Path.Combine(PreviousDirectoryPath, "mute-lease.json");
+            string destination = Path.Combine(DirectoryPath, "mute-lease.json");
+            if (File.Exists(lease) && !File.Exists(destination)) File.Move(lease, destination);
+        }
 
         internal static Preferences Load()
         {
             try {
+                MigratePreviousProfile();
                 Preferences p = Json.Deserialize<Preferences>(File.ReadAllText(FilePath, Encoding.UTF8));
                 if (p == null) return new Preferences();
                 if (p.Passwords == null) p.Passwords = new Dictionary<string, string>();
@@ -95,7 +114,7 @@ namespace PodRelay
     internal static class LoginShortcut
     {
         private static string FilePath { get { return Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.Startup), "PodRelay.lnk"); } }
+            Environment.GetFolderPath(Environment.SpecialFolder.Startup), "TuneRelay.lnk"); } }
         internal static bool Exists { get { return File.Exists(FilePath); } }
         internal static void Set(bool enabled)
         {
@@ -109,7 +128,7 @@ namespace PodRelay
             shortcut.TargetPath = exe;
             shortcut.Arguments = "--tray";
             shortcut.WorkingDirectory = Path.GetDirectoryName(exe);
-            shortcut.Description = "PodRelay";
+            shortcut.Description = "TuneRelay";
             shortcut.Save();
         }
     }

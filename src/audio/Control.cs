@@ -8,7 +8,7 @@ using System.IO;
 using System.Net.Sockets;
 using System.Text;
 
-namespace PodRelay.Audio
+namespace TuneRelay.Audio
 {
     internal sealed class Reply
     {
@@ -174,7 +174,7 @@ namespace PodRelay.Audio
                 { "DACP-ID", id },
                 { "Active-Remote",
                   (BitConverter.ToUInt32(Wire.Bytes(4), 0) & 0x7FFFFFFF).ToString(CultureInfo.InvariantCulture) },
-                { "X-Apple-Client-Name", "PodRelay" },
+                { "X-Apple-Client-Name", "TuneRelay" },
                 { "X-Apple-ProtocolVersion", "1" },
                 { "X-Apple-Session-ID", uuid }
             };

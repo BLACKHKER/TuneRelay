@@ -10,7 +10,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Threading;
 
-namespace PodRelay.Audio
+namespace TuneRelay.Audio
 {
     internal sealed class Timing : IDisposable
     {

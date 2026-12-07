@@ -9,7 +9,7 @@ using System.Text;
 using System.Web.Script.Serialization;
 using System.Windows.Threading;
 
-namespace PodRelay
+namespace TuneRelay
 {
     internal sealed class Engine : IDisposable
     {
@@ -25,7 +25,7 @@ namespace PodRelay
             string root = Program.Root;
             var process = new Process();
             process.StartInfo = new ProcessStartInfo {
-                FileName = Path.Combine(root, @"engine\PodRelay.Audio.exe"),
+                FileName = Path.Combine(root, @"engine\TuneRelay.Audio.exe"),
                 WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
                 StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8

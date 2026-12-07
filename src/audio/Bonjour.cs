@@ -7,7 +7,7 @@ using System.Linq;
 using System.Net;
 using System.Runtime.InteropServices;
 
-namespace PodRelay.Audio
+namespace TuneRelay.Audio
 {
     internal sealed class Bonjour
     {

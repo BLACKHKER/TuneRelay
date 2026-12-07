@@ -10,7 +10,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace PodRelay.Audio
+namespace TuneRelay.Audio
 {
     internal static class Wire
     {

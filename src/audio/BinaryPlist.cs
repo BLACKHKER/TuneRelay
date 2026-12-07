@@ -7,7 +7,7 @@ using System.Collections;
 using System.IO;
 using System.Text;
 
-namespace PodRelay.Audio
+namespace TuneRelay.Audio
 {
     internal static class BinaryPlist
     {
