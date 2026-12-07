@@ -64,19 +64,31 @@ namespace TuneRelay.Audio
         }
     }
 
+    internal sealed class MediaLink
+    {
+        internal readonly Aead Cipher;
+        internal readonly Socket Audio, Rtcp;
+        internal readonly IPEndPoint Destination;
+        internal readonly uint Ssrc;
+        internal readonly byte[][] History = new byte[256][];
+        internal MediaLink(Aead cipher, Socket audio, Socket rtcp, IPEndPoint destination, uint ssrc)
+        { Cipher=cipher; Audio=audio; Rtcp=rtcp; Destination=destination; Ssrc=ssrc; }
+    }
+
     internal sealed class Media
     {
         private const int Header = 12, Payload = Alac.Bytes + 4, PacketLength = Header + Payload + 16 + 8;
         private const double Period = (double)Alac.Frames / Alac.Rate;
-        private readonly byte[][] history = new byte[256][];
         private readonly byte[] request = new byte[256], resend = new byte[PacketLength + 4];
         private readonly byte[] nonce = new byte[12], samples = new byte[Alac.Bytes], frame = new byte[Payload],
                                 silent = new byte[Payload];
         private readonly byte[] captureBuffer = new byte[65536];
         private readonly PcmQueue pending = new PcmQueue();
 
-        private void Retransmit(Socket socket, IPEndPoint peer)
+        private void Retransmit(MediaLink link)
         {
+            Socket socket = link.Rtcp;
+            IPEndPoint peer = link.Destination;
             for (int i = 0; i < 8 && socket.Available > 0; i++)
             {
                 EndPoint from = new IPEndPoint(IPAddress.Any, 0);
@@ -87,7 +99,7 @@ namespace TuneRelay.Audio
                 for (int offset = 0; offset < count; offset++)
                 {
                     ushort seq = unchecked((ushort)(first + offset));
-                    byte[] original = history[seq & 255];
+                    byte[] original = link.History[seq & 255];
                     if (original == null || Wire.U16(original, 2) != seq)
                         continue;
                     resend[0] = 0x80;
@@ -101,6 +113,12 @@ namespace TuneRelay.Audio
         internal void Play(IAudioSource source, Timing clock, Aead cipher, Socket audio, Socket rtcp,
                            IPEndPoint destination, uint ssrc, ushort seq, uint timestamp, uint latency, WaitHandle stop,
                            Action check, Action followMute, Action playing)
+        {
+            Play(source, clock, new[] { new MediaLink(cipher,audio,rtcp,destination,ssrc) }, seq,timestamp,latency,
+                 stop,check,followMute,playing);
+        }
+        internal void Play(IAudioSource source, Timing clock, MediaLink[] links, ushort seq, uint timestamp,
+                           uint latency, WaitHandle stop, Action check, Action followMute, Action playing)
         {
             Alac.Encode(samples, silent);
             double next = Wire.Seconds, nextSync = 0, nextMute = 0, lastInput = next;
@@ -127,7 +145,7 @@ namespace TuneRelay.Audio
                     pending.Append(captureBuffer, count);
                     lastInput = now;
                 }
-                Retransmit(rtcp, destination);
+                foreach (var link in links) Retransmit(link);
                 if (now - next > 0.12)
                 {
                     uint missed = (uint)((now - next) / Period);
@@ -148,20 +166,23 @@ namespace TuneRelay.Audio
                     priming = true;
                 if (now >= nextSync)
                 {
-                    rtcp.SendTo(clock.Announcement(timestamp, latency, counter == 0), destination);
+                    byte[] sync = clock.Announcement(timestamp, latency, counter == 0);
+                    foreach (var link in links) link.Rtcp.SendTo(sync, link.Destination);
                     nextSync = now + 0.5;
                 }
+                foreach (var link in links) {
                 int slot = seq & 255;
-                byte[] packet = history[slot] ?? (history[slot] = new byte[PacketLength]);
+                byte[] packet = link.History[slot] ?? (link.History[slot] = new byte[PacketLength]);
                 packet[0] = 128;
                 packet[1] = (byte)(counter == 0 ? 0xe0 : 0x60);
                 Wire.Put(packet, 2, 2, seq);
                 Wire.Put(packet, 4, 4, timestamp);
-                Wire.Put(packet, 8, 4, ssrc);
+                Wire.Put(packet, 8, 4, link.Ssrc);
                 Wire.Little(nonce, 4, counter);
                 Wire.Little(packet, PacketLength - 8, counter);
-                cipher.Packet(true, nonce, packet, 4, 8, input, 0, Payload, packet, Header, packet, Header + Payload);
-                audio.Send(packet);
+                link.Cipher.Packet(true, nonce, packet, 4, 8, input, 0, Payload, packet, Header, packet, Header + Payload);
+                link.Audio.Send(packet);
+                }
                 if (now >= nextMute)
                 {
                     followMute();

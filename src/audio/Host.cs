@@ -142,22 +142,27 @@ namespace TuneRelay.Audio
             try
             {
                 var target = (Dictionary<string, object>)command["target"];
-                if (Convert.ToBoolean(command.Get("rediscover")) && target.Str("id").Length > 0)
+                if ((Convert.ToBoolean(command.Get("rediscover")) || target.Str("stereoId") != "") && target.Str("id").Length > 0)
                 {
                     send("phase", Map("message", "正在查找上次使用的 HomePod"));
                     try
                     {
-                        target = Devices(false).FirstOrDefault(d => d.Str("id") == target.Str("id")) ?? target;
+                        var found = Devices(target.Str("stereoId") != "").FirstOrDefault(d => d.Str("id") == target.Str("id") ||
+                            (d.Get("members") as Dictionary<string, object>[])?.Any(m => m.Str("id") == target.Str("id")) == true);
+                        if (found == null && target.Str("stereoId") != "")
+                            throw new IOException("未找到原立体声组合，请确认两台音箱在线且仍在家庭 App 中配对。");
+                        target = found ?? target;
                     }
                     catch (Exception error)
                     {
                         Log("发现设备：" + error.Message);
+                        if (target.Str("stereoId") != "") throw;
                     }
                 }
                 if (!IPAddress.TryParse(target.Str("host"), out var ip) ||
                     ip.AddressFamily != AddressFamily.InterNetwork)
                     throw new ArgumentException("请输入有效的局域网 IPv4 地址。");
-                string[] modes = settings.Clock == "NTP" || settings.Clock == "PTP" ? new[] { settings.Clock }
+                string[] modes = target.Str("stereoId") != "" ? new[] { "PTP" } : settings.Clock == "NTP" || settings.Clock == "PTP" ? new[] { settings.Clock }
                                                                                     : new[] { "NTP", "PTP" };
                 for (int i = 0; i < modes.Length; i++)
                 {

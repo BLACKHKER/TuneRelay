@@ -135,14 +135,14 @@ namespace TuneRelay.Audio
             Check();
             report("phase", Map("message", message));
         }
-        private static int Port(Dictionary<string, object> d, string key)
+        internal static int Port(Dictionary<string, object> d, string key)
         {
             int n = Convert.ToInt32(d.Get(key));
             if (n < 1 || n > 65535)
                 throw new InvalidDataException("设备未返回有效的 " + key);
             return n;
         }
-        private static Dictionary<string, object> Info(Control control, params int[] allow)
+        internal static Dictionary<string, object> Info(Control control, params int[] allow)
         {
             var reply = control.Request("GET", "/info", null, null, null, allow);
             return BinaryPlist.IsBinary(reply.Body) ? (Dictionary<string, object>)BinaryPlist.Decode(reply.Body)
@@ -202,6 +202,10 @@ namespace TuneRelay.Audio
         }
         internal void Run(string mode)
         {
+            if (target.Str("stereoId") != "") {
+                new StereoSession(target, sender, options, stop, lease, report, open).Run();
+                return;
+            }
             Phase("正在连接 HomePod");
             IPAddress peer = IPAddress.Parse(target.Str("host"));
             int port = Port(target, "port");

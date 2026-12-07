@@ -30,7 +30,7 @@ def build_probe(app, directory):
         shutil.copy2(app / "engine" / name, directory / name)
     probe = directory / "TuneRelay.Audio.Tests.exe"
     csc(probe, [SRC / "tests/AudioProbe.cs"], references=[
-        "System.dll", "System.Core.dll", directory / "TuneRelay.Audio.exe"
+        "System.dll", "System.Core.dll", "System.Web.Extensions.dll", directory / "TuneRelay.Audio.exe"
     ], target="exe")
     return probe
 

@@ -19,11 +19,17 @@ namespace TuneRelay
         public string id { get; set; }
         public string model { get; set; }
         public string version { get; set; }
+        public string stereoId { get; set; }
+        public Receiver[] members { get; set; }
         public string Key { get { return String.IsNullOrEmpty(id) ? host + ":" + port : id; } }
         [ScriptIgnore]
-        public string DisplayName { get { return String.IsNullOrWhiteSpace(name) || name == host ? "HomePod" : name; } }
+        public bool IsStereo { get { return !String.IsNullOrEmpty(stereoId); } }
         [ScriptIgnore]
-        public string Details { get { return "地址：" + host + ":" + port +
+        public string DisplayName { get { return (String.IsNullOrWhiteSpace(name) || name == host ? "HomePod" : name) +
+            (IsStereo ? members != null && members.Length == 2 ? " · 立体声组合" : " · 组合不完整" : ""); } }
+        [ScriptIgnore]
+        public string Details { get { return (IsStereo ? "已在家庭 App 配对的立体声组合，使用共享 PTP 时钟\n" +
+            String.Join("\n", Array.ConvertAll(members ?? new Receiver[0], m => m.name+"："+m.host+":"+m.port))+"\n" : "") + "地址：" + host + ":" + port +
             (String.IsNullOrWhiteSpace(model) ? "" : "\n型号：" + model) +
             (String.IsNullOrWhiteSpace(version) ? "" : "\n设备版本：" + version); } }
         public override string ToString() { return DisplayName; }

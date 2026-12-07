@@ -17,7 +17,9 @@ namespace TuneRelay.Audio
         private const long Billion = 1000000000;
         private readonly long epoch = (DateTime.UtcNow.Ticks - 621355968000000000L) * 100;
         private readonly long origin = Stopwatch.GetTimestamp();
-        private readonly IPAddress peer;
+        private readonly IPAddress[] peers;
+        private readonly Dictionary<IPAddress, long> exchanges = new Dictionary<IPAddress, long>();
+        private readonly bool group;
         private readonly ulong own;
         private readonly List<Socket> sockets = new List<Socket>();
         private readonly Thread worker;
@@ -36,12 +38,21 @@ namespace TuneRelay.Audio
         internal readonly string Mode;
         internal int Port => ((IPEndPoint)sockets[0].LocalEndPoint).Port;
         internal bool Expired =>
-            (Stopwatch.GetTimestamp() - Interlocked.Read(ref lastExchange)) / (double)Stopwatch.Frequency > 12;
+            IsExpired();
+        private bool IsExpired()
+        {
+            if (!group) return (Stopwatch.GetTimestamp() - Interlocked.Read(ref lastExchange)) / (double)Stopwatch.Frequency > 12;
+            lock (exchanges) return peers.Any(p => !exchanges.ContainsKey(p) ||
+                (Stopwatch.GetTimestamp()-exchanges[p])/(double)Stopwatch.Frequency > 12);
+        }
 
         internal Timing(string mode, IPAddress local, IPAddress peer, ulong clock)
+            : this(mode,local,new[] { peer },clock,false) { }
+        internal Timing(string mode, IPAddress local, IPAddress[] peers, ulong clock, bool group)
         {
             Mode = mode;
-            this.peer = peer;
+            this.peers = peers.Distinct().ToArray();
+            this.group = group;
             own = master = clock;
             try
             {
@@ -80,9 +91,15 @@ namespace TuneRelay.Audio
         {
             return (long)Wire.Read(packet, 34, 6) * Billion + (long)Wire.Read(packet, 40, 4);
         }
-        private void Mark()
+        private void Mark(IPAddress from = null)
         {
             Interlocked.Exchange(ref lastExchange, Stopwatch.GetTimestamp());
+            if (group) {
+                lock (exchanges) {
+                    exchanges[from] = Stopwatch.GetTimestamp();
+                    if (!peers.All(p => exchanges.ContainsKey(p))) return;
+                }
+            }
             Ready.Set();
         }
         internal byte[] Announcement(uint rtp, uint latency, bool first)
@@ -115,7 +132,11 @@ namespace TuneRelay.Audio
             p[33] = unchecked((byte)interval);
             return p;
         }
-        private void Send(int socket, byte[] p) => sockets[socket].SendTo(p, new IPEndPoint(peer, 319 + socket));
+        private void Send(int socket, byte[] p, IPAddress destination = null)
+        {
+            foreach (var address in destination == null ? peers : new[] { destination })
+                sockets[socket].SendTo(p, new IPEndPoint(address,319+socket));
+        }
         private static readonly byte[] FollowInfo = { 0, 3, 0, 28, 0, 128, 194, 0, 0, 1 };
         private static readonly byte[] AppleInfo = { 0, 3, 0, 16, 0, 13, 147, 0, 0, 4 };
         private void Beacon(ushort seq)
@@ -157,7 +178,7 @@ namespace TuneRelay.Audio
             Wire.Put(follow, 86, 8, own);
             Send(1, follow);
         }
-        private void Ptp(byte[] p, int length, long arrived)
+        private void Ptp(byte[] p, int length, long arrived, IPAddress from)
         {
             if (length < 34 || (p[1] & 15) != 2)
                 return;
@@ -184,17 +205,19 @@ namespace TuneRelay.Audio
                 var response = Header(kind == 1 ? 9 : 3, 54, seq, (ushort)(kind == 1 ? 0x0408 : 0x0608));
                 Stamp(response, 34, arrived);
                 Buffer.BlockCopy(p, 20, response, 44, 10);
-                Send(kind == 1 ? 1 : 0, response);
+                Send(kind == 1 ? 1 : 0, response, from);
                 if (kind == 2)
                 {
                     var follow = Header(10, 54, seq);
                     Stamp(follow, 34, Now());
                     Buffer.BlockCopy(p, 20, follow, 44, 10);
-                    Send(1, follow);
+                    Send(1, follow, from);
                 }
-                Mark();
+                Mark(from);
                 return;
             }
+            // Native pairs share our one sender clock, never two independently followed clocks.
+            if (group) return;
             if (kind != 0 && kind != 8)
                 return;
             var key = Tuple.Create(sender, Wire.U16(p, 28), seq);
@@ -256,11 +279,12 @@ namespace TuneRelay.Audio
                     {
                         EndPoint from = new IPEndPoint(IPAddress.Any, 0);
                         int count = socket.ReceiveFrom(data, ref from);
-                        if (!((IPEndPoint)from).Address.Equals(peer))
+                        IPAddress address = ((IPEndPoint)from).Address;
+                        if (!peers.Contains(address))
                             continue;
                         long arrived = Now();
                         if (Mode == "PTP")
-                            Ptp(data, count, arrived);
+                            Ptp(data, count, arrived, address);
                         else if (count >= 32 && (data[1] & 127) == 82)
                         {
                             var reply = new byte[32];

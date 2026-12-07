@@ -41,8 +41,13 @@ namespace TuneRelay.Audio
             txt.TryGetValue("name", out string name);
             txt.TryGetValue("model", out string model);
             txt.TryGetValue("osvers", out string version);
+            txt.TryGetValue("tsid", out string pair);
+            txt.TryGetValue("gpn", out string groupName);
+            txt.TryGetValue("psgtp", out string theater);
             return Wire.Map("name", String.IsNullOrEmpty(name) ? title : name, "host", host, "port", port, "id",
-                            Wire.Id(id), "model", model ?? "AirPlay 2", "version", version ?? "");
+                            Wire.Id(id), "model", model ?? "AirPlay 2", "version", version ?? "",
+                            "stereoId", theater == "1" || !(model ?? "").StartsWith("AudioAccessory", StringComparison.Ordinal)
+                                ? "" : StereoGroups.PairId(pair), "groupName", String.IsNullOrWhiteSpace(groupName) ? name ?? title : groupName);
         }
 
         private static string Name(byte[] packet, int end, ref int cursor)
@@ -314,11 +319,11 @@ namespace TuneRelay.Audio
             devices.AddRange(bonjour.GetAwaiter().GetResult());
             if (devices.Count == 0 && issue != null)
                 throw issue;
-            return devices
+            return StereoGroups.Combine(devices
                 .GroupBy(d => String.IsNullOrEmpty(d.Str("id")) ? d.Str("host") + ":" + d["port"] : d.Str("id"))
                 .Select(g => g.Last())
                 .OrderBy(d => d.Str("name"), StringComparer.CurrentCultureIgnoreCase)
-                .ToList();
+                .ToList());
         }
     }
 }

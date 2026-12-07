@@ -12,7 +12,7 @@ using System.Runtime.Versioning;
 
 internal static class Release
 {
-    internal const string Version = "0.1.0";
+    internal const string Version = "0.1.1";
     // Kept only to migrate installations and user data created before the rename.
     internal const string PreviousName = "PodRelay";
 }

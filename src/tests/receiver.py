@@ -206,7 +206,15 @@ class PeerWire:
 
 
 class Receiver:
-    def __init__(self, mode, listener=None, password="123456", volume_read="parameter", volume_write=True):
+    def __init__(self, mode, listener=None, password="123456", volume_read="parameter", volume_write=True,
+                 host=HOST, device=DEVICE, reject_stream=False, ptp_enabled=True, control_timeout=8,
+                 latency_min=11025, latency_max=88200):
+        self.host, self.device = host, device
+        self.reject_stream, self.ptp_enabled = reject_stream, ptp_enabled
+        self.control_timeout = control_timeout
+        self.latency_min, self.latency_max = latency_min, latency_max
+        self.setup = {}
+        self.peers = None
         self.mode = mode
         self.password = password
         self.volume_read = volume_read
@@ -230,7 +238,7 @@ class Receiver:
 
     def bind(self, tcp):
         sock = self.stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM if tcp else socket.SOCK_DGRAM))
-        sock.bind((HOST, 0))
+        sock.bind((self.host, 0))
         sock.settimeout(8)
         if tcp:
             sock.listen(1)
@@ -239,6 +247,7 @@ class Receiver:
     def control(self):
         try:
             wire = PeerWire(self.main.accept()[0])
+            wire.sock.settimeout(self.control_timeout)
             self.stack.callback(wire.close)
             salt = bytes.fromhex("bee6ed1f93308479ebff1623c97cd42a")
             # Calculate the accessory's SRP verifier and ephemeral public key independently.
@@ -252,7 +261,7 @@ class Receiver:
                 method, path, _ = line.split()
                 payload, shared = b"", None
                 if path == "/info":
-                    details = dict(deviceID=DEVICE, name="Loopback", model="AudioAccessory5,1")
+                    details = dict(deviceID=self.device, name="Loopback", model="AudioAccessory5,1")
                     if self.volume_read == "info":
                         details["initialVolume"] = self.volume
                     elif self.volume_read == "malformed":
@@ -297,6 +306,7 @@ class Receiver:
                 elif method == "SETUP":
                     setup = plistlib.loads(data)
                     if "streams" not in setup:
+                        self.setup = setup
                         assert setup["timingProtocol"] == self.mode
                         self.peer = wire.sock.getpeername()[0]
                         if self.mode == "NTP":
@@ -307,14 +317,22 @@ class Receiver:
                         payload = plistlib.dumps(dict(eventPort=self.events.getsockname()[1]),
                                                  fmt=plistlib.FMT_BINARY)
                     else:
+                        if self.reject_stream:
+                            wire.reply(headers["CSeq"],code=500)
+                            continue
                         self.stream = setup["streams"][0]
                         assert self.stream["ct"] == 2 and self.stream["type"] == 96
                         assert self.stream["audioFormat"] == 0x40000 and self.stream["spf"] == FRAMES
                         payload = plistlib.dumps(dict(streams=[dict(dataPort=self.audio.getsockname()[1],
-                            controlPort=self.rtcp.getsockname()[1], latencyMin=11025)]),fmt=plistlib.FMT_BINARY)
+                            controlPort=self.rtcp.getsockname()[1], latencyMin=self.latency_min,
+                            latencyMax=self.latency_max)]),fmt=plistlib.FMT_BINARY)
                 elif method == "RECORD":
                     self.recorded = True
                 elif method == "SETPEERSX":
+                    self.peers = plistlib.loads(data)
+                    if not self.ptp_enabled:
+                        wire.reply(headers["CSeq"])
+                        continue
                     p = bytearray(44)
                     p[:4] = bytes.fromhex("1102002c")
                     p[20:32] = struct.pack(">QHH", 45, 1, 13)

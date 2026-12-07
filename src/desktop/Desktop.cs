@@ -190,10 +190,11 @@ namespace TuneRelay
             devices.IsEnabled = !busy;
             scan.IsEnabled = ready && !scanning && !busy;
             Get<Button>("Add").IsEnabled = !busy;
-            password.IsEnabled = !busy; clock.IsEnabled = !busy;
+            password.IsEnabled = !busy; clock.IsEnabled = !busy && !(Selected?.IsStereo ?? false);
+            clock.ToolTip = Selected?.IsStereo == true ? "立体声组合固定使用共享 PTP 时钟" : null;
             string command = state == State.Playing ? "断开连接" :
                 state == State.Connecting ? "取消连接" : state == State.Waiting ? "取消自动重连" :
-                state == State.Stopping ? "正在断开…" : "连接并播放";
+                state == State.Stopping ? "正在断开…" : Selected?.IsStereo == true ? "连接立体声组合" : "连接并播放";
             connect.Content = command;
             connect.IsEnabled = ready && (busy || Selected != null) && state != State.Stopping;
             trayAction.Text = command;
@@ -215,12 +216,14 @@ namespace TuneRelay
         private void RefreshChoices(Receiver preferred)
         {
             var items = new List<Receiver>(discovered);
+            Func<Receiver,Receiver,bool> matches = (a,b) => Same(a,b) ||
+                (a.IsStereo && a.members != null && a.members.Any(m => Same(m,b)));
             foreach (Receiver item in new[] { manual, prefs.Last, preferred })
-                if (item != null && !items.Any(d => Same(d,item))) items.Add(item);
+                if (item != null && !items.Any(d => matches(d,item))) items.Add(item);
             ignore = true;
             Receiver before = Selected;
             devices.ItemsSource = items;
-            devices.SelectedItem = items.FirstOrDefault(d => Same(d,preferred)) ?? items.FirstOrDefault();
+            devices.SelectedItem = items.FirstOrDefault(d => matches(d,preferred)) ?? items.FirstOrDefault();
             if (!Same(before, Selected)) password.Password = prefs.PasswordFor(Selected);
             ignore = false;
             Controls();
@@ -324,6 +327,7 @@ namespace TuneRelay
                 case "playing":
                     if (!wantPlay || state == State.Stopping) { engine.Send(new {cmd="stop"}); break; }
                     string oldKey = target.Key;
+                    if (m.ContainsKey("target")) target = Preferences.Json.ConvertToType<Receiver>(m["target"]);
                     if (!String.IsNullOrEmpty(Str(m,"id"))) target.id = Str(m,"id");
                     target.name = Str(m,"name"); target.host = Str(m,"host");
                     if (target.Key != oldKey) prefs.Passwords.Remove(oldKey);
@@ -331,7 +335,7 @@ namespace TuneRelay
                     prefs.Last = target; Save();
                     RefreshChoices(target);
                     failures = 0;
-                    Set(State.Playing, "正在投放", "通过 AirPlay 2 投放系统声音");
+                    Set(State.Playing, "正在投放", target.IsStereo ? "立体声组合 · 2 台 HomePod" : "通过 AirPlay 2 投放系统声音");
                     Get<TextBlock>("Detail").ToolTip = target.Details + "\n时钟：" + Str(m,"mode");
                     break;
                 case "notice": Notice(Str(m,"message")); break;

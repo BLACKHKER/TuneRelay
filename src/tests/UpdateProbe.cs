@@ -325,6 +325,15 @@ internal static class UpdateProbe
             scroll.UpdateLayout();
             Check(scroll.VerticalOffset > 0, "Hidden scrollbar prevents reaching the bottom of a small window");
             scroll.ScrollToTop();
+            var pair = new Receiver { name="Living room", id="stereo:11111111-2222-3333-4444-555555555555",
+                stereoId="11111111-2222-3333-4444-555555555555",host=receiver.host,port=receiver.port,
+                members=new[] { receiver,new Receiver { name="Second HomePod",host="192.0.2.20",port=7000 } } };
+            typeof(Desktop).GetField("discovered",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(desktop,
+                new System.Collections.Generic.List<Receiver> { pair });
+            typeof(Desktop).GetMethod("RefreshChoices",BindingFlags.NonPublic|BindingFlags.Instance).Invoke(desktop,new object[] { receiver });
+            Check(devices.SelectedItem == pair && !((ComboBox)window.FindName("Clock")).IsEnabled &&
+                  pair.DisplayName.Contains("立体声组合") && pair.Details.Contains("192.0.2.20"),
+                  "Native pair selection, member details or PTP locking failed");
             var sink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
                 System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName, "--volume-sink") {
                 UseShellExecute=false, CreateNoWindow=true, RedirectStandardInput=true, RedirectStandardOutput=true });
