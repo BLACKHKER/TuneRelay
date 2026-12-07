@@ -33,7 +33,7 @@ def build_probe(app, directory):
 
 
 def benchmark(app, prior_zip):
-    # Compare the same PCM samples, peak calculation, and Windows ChaCha20-Poly1305 operation.
+    # Compare the same PCM samples and Windows ChaCha20-Poly1305 operation.
     old_code = """
 import sys, time
 from pathlib import Path
@@ -45,8 +45,6 @@ cipher = Aead(bytes(32))
 for run in range(6):
     start = time.perf_counter()
     for i in range(count):
-        samples = memoryview(pcm).cast('h')
-        peak = max(max(samples), -min(samples))
         nonce = bytes(4) + (run*count+i).to_bytes(8, 'little')
         payload = cipher.crypt(nonce, bytes(8), alac_frame(pcm))
     if run:

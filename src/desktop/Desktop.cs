@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -36,10 +37,17 @@ namespace PodRelay
         private int serial, failures, engineFailures;
         private DateTime retryAt, restartAt = DateTime.MaxValue;
         private string passwordInUse = "", lastIssue = "";
+        private readonly Updates updates;
+        private readonly CancellationTokenSource updateLifetime = new CancellationTokenSource();
+        private CancellationTokenSource downloadCancel;
+        private AvailableUpdate availableUpdate;
+        private bool checkingUpdate, downloadingUpdate;
+        private DateTime nextUpdateCheck = DateTime.MaxValue;
 
-        internal Desktop(Window window)
+        internal Desktop(Window window, Updates updates = null)
         {
             this.window = window;
+            this.updates = updates ?? new Updates();
             devices = Get<ComboBox>("Devices"); clock = Get<ComboBox>("Clock");
             connect = Get<Button>("Connect"); scan = Get<Button>("Scan"); password = Get<PasswordBox>("Password");
             mute = Get<CheckBox>("Mute"); auto = Get<CheckBox>("Auto"); startup = Get<CheckBox>("Startup");
@@ -70,6 +78,8 @@ namespace PodRelay
             scan.Click += (s,e) => Scan();
             Get<Button>("Add").Click += (s,e) => AddDevice();
             Get<Button>("Logs").Click += (s,e) => OpenLog();
+            Get<TextBlock>("UpdateStatus").Text = "当前版本 " + Release.Version;
+            Get<Button>("Update").Click += (s,e) => UpdateClicked();
             mute.Click += (s,e) => {
                 prefs.Mute = mute.IsChecked == true; Save();
                 engine.Send(new {cmd="mute", enabled=prefs.Mute});
@@ -107,6 +117,7 @@ namespace PodRelay
             timer.Start();
             if (!hidden) Show();
             LaunchEngine();
+            CheckUpdates(false);
         }
         private void LaunchEngine()
         {
@@ -123,6 +134,7 @@ namespace PodRelay
         {
             if (quitting) return;
             quitting = true;
+            updateLifetime.Cancel();
             timer.Stop();
             tray.Visible = false;
             engine.Dispose();
@@ -130,6 +142,8 @@ namespace PodRelay
         }
         public void Dispose()
         {
+            updateLifetime.Cancel();
+            updates.Dispose();
             timer.Stop();
             engine.Dispose();
             tray.Visible = false;
@@ -152,8 +166,6 @@ namespace PodRelay
                 value == State.Error || value == State.Waiting ? "#FAC58B" :
                 value == State.Connecting ? "#AEC5FF" : "#A6B2D1";
             Get<Ellipse>("StatusLight").Fill = (Brush)new BrushConverter().ConvertFromString(color);
-            Get<StackPanel>("MeterPanel").Visibility = value == State.Playing ? Visibility.Visible : Visibility.Collapsed;
-            if (value != State.Playing) Get<ProgressBar>("Meter").Value = 0;
             string hint = "PodRelay · " + title + (value == State.Playing && target != null ? " · " + target.name : "");
             tray.Text = hint.Length > 62 ? hint.Substring(0,62) : hint;
             Controls();
@@ -262,6 +274,7 @@ namespace PodRelay
         private void Tick()
         {
             if (quitting) return;
+            if (!checkingUpdate && !downloadingUpdate && DateTime.UtcNow >= nextUpdateCheck) CheckUpdates(false);
             if (!ready && DateTime.UtcNow >= restartAt) { LaunchEngine(); return; }
             if (state != State.Waiting) return;
             if (DateTime.UtcNow >= retryAt) StartSession(target, true);
@@ -305,9 +318,6 @@ namespace PodRelay
                     failures = 0;
                     Set(State.Playing, "正在投放", target.name + "   ·   AirPlay 2 / " + Str(m,"mode"));
                     break;
-                case "meter":
-                    Get<ProgressBar>("Meter").Value = Convert.ToDouble(m["peak"]);
-                    break;
                 case "notice": Notice(Str(m,"message")); break;
                 case "ended":
                     inSession = false; passwordInUse = "";
@@ -330,6 +340,81 @@ namespace PodRelay
                 if (File.Exists(path)) Process.Start(new ProcessStartInfo("notepad.exe", "\"" + path + "\"") { UseShellExecute=false });
                 else Notice("音频服务尚未生成日志。");
             } catch (Exception ex) { Notice(ex.Message); }
+        }
+
+        private async void CheckUpdates(bool manual)
+        {
+            if (quitting || checkingUpdate || downloadingUpdate) return;
+            checkingUpdate = true;
+            nextUpdateCheck = DateTime.UtcNow.AddHours(6);
+            var button = Get<Button>("Update");
+            var label = Get<TextBlock>("UpdateStatus");
+            button.IsEnabled = false;
+            label.Text = "正在检查更新…";
+            label.ToolTip = null;
+            try {
+                availableUpdate = await updates.Check(updateLifetime.Token);
+                if (quitting) return;
+                label.Text = availableUpdate == null ? "暂无新版本 · " + Release.Version :
+                             "发现新版本 " + availableUpdate.Version;
+            } catch (Exception ex) {
+                if (quitting) return;
+                label.ToolTip = ex.Message;
+                label.Text = availableUpdate != null ? "发现新版本 " + availableUpdate.Version :
+                             manual ? "检查失败，请检查网络后重试" : "当前版本 " + Release.Version + " · 暂时无法检查更新";
+            } finally {
+                checkingUpdate = false;
+                if (!quitting) {
+                    button.IsEnabled = true;
+                    button.Content = availableUpdate == null ? "检查更新" : "↑ 更新到 " + availableUpdate.Version;
+                }
+            }
+        }
+
+        private async void UpdateClicked()
+        {
+            if (quitting) return;
+            if (checkingUpdate) return;
+            if (downloadingUpdate) { downloadCancel?.Cancel(); return; }
+            if (availableUpdate == null) { CheckUpdates(true); return; }
+            downloadingUpdate = true;
+            if (MessageBox.Show(window, "下载 PodRelay " + availableUpdate.Version + " 并打开安装向导？\n\n" +
+                "下载完成后将停止投放并退出当前程序。安装版会使用已登记的位置；便携版将进入安装流程。",
+                "更新 PodRelay", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK) {
+                downloadingUpdate = false;
+                return;
+            }
+            var button = Get<Button>("Update");
+            var label = Get<TextBlock>("UpdateStatus");
+            button.Content = "取消下载";
+            label.Text = "正在下载安装包…";
+            label.ToolTip = null;
+            using (var cancel = CancellationTokenSource.CreateLinkedTokenSource(updateLifetime.Token)) {
+                downloadCancel = cancel;
+                var progress = new Progress<int>(value => {
+                    if (!quitting && downloadingUpdate) label.Text = "正在下载更新 " + value + "%";
+                });
+                try {
+                    string installer = await updates.Download(availableUpdate,
+                        Path.Combine(Preferences.DirectoryPath, "updates"), progress, cancel.Token);
+                    if (quitting) return;
+                    cancel.Token.ThrowIfCancellationRequested();
+                    using (var process = Process.Start(Updates.InstallerCommand(installer))) {
+                        if (process == null) throw new IOException("无法启动安装向导。");
+                    }
+                    Quit();
+                } catch (Exception ex) {
+                    if (!quitting) {
+                        label.Text = cancel.IsCancellationRequested ? "已取消下载，可重新更新" :
+                                     "更新失败，请重试（详情见提示）";
+                        label.ToolTip = ex.Message;
+                    }
+                } finally {
+                    downloadingUpdate = false;
+                    downloadCancel = null;
+                    if (!quitting) button.Content = "↑ 更新到 " + availableUpdate.Version;
+                }
+            }
         }
     }
 

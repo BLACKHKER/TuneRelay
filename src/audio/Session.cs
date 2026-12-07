@@ -270,8 +270,7 @@ namespace PodRelay.Audio
                                 capture, timing, cipher, audio, rtcp, controlPeer, session, seq, ts, latency, stop,
                                 Check, FollowMute,
                                 () => report("playing", Map("id", id, "name", info.Str("name", target.Str("name")),
-                                                            "mode", mode, "host", peer.ToString())),
-                                peak => report("meter", Map("peak", peak)));
+                                                            "mode", mode, "host", peer.ToString())));
                         }
                     }
                 }

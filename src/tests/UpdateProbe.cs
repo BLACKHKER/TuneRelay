@@ -1,0 +1,158 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Markup;
+using System.Windows.Threading;
+using PodRelay;
+
+internal static class UpdateProbe
+{
+    private static readonly byte[] Payload = Enumerable.Range(0, 180000).Select(i => (byte)(i % 251)).ToArray();
+    private static string Hash(byte[] bytes) {
+        using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
+    }
+    private static string Metadata(string tag = "v0.0.3", bool draft = false, bool prerelease = false,
+                                   string url = null, string digest = null, string asset = "0.0.3") {
+        return new JavaScriptSerializer().Serialize(new {
+            tag_name=tag, draft=draft, prerelease=prerelease,
+            assets=new[] { new { name="PodRelay-Setup-"+asset+"-x64.exe", state="uploaded", size=Payload.Length,
+                digest=digest ?? "sha256:" + Hash(Payload),
+                browser_download_url=url ?? "https://github.com/BLACKHKER/PodRelay/releases/download/"+tag+
+                                          "/PodRelay-Setup-"+asset+"-x64.exe" } }
+        });
+    }
+    private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+    private static void Reject(Action action) {
+        try { action(); } catch (IOException) { return; }
+        throw new Exception("Invalid release accepted");
+    }
+    private sealed class SlowStream : MemoryStream
+    {
+        internal SlowStream(byte[] data) : base(data) { }
+        public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancel) {
+            await Task.Delay(5000, cancel);
+            return await base.ReadAsync(buffer, offset, count, cancel);
+        }
+    }
+    private sealed class Progress : IProgress<int>
+    {
+        internal int Last = -1;
+        public void Report(int value) { Check(value >= Last && value <= 100, "Invalid progress"); Last = value; }
+    }
+    private sealed class Handler : HttpMessageHandler
+    {
+        internal HttpStatusCode Status = HttpStatusCode.OK;
+        internal string Json = Metadata();
+        internal byte[] Data = Payload;
+        internal bool UnknownLength, Wait, Slow;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel) {
+            if (Wait) await Task.Delay(Timeout.Infinite, cancel);
+            bool api = request.RequestUri.Host == "api.github.com";
+            Check(request.Headers.UserAgent.ToString().Contains("PodRelay/"), "Missing user agent");
+            var response = new HttpResponseMessage(Status) { RequestMessage=request };
+            response.Content = api ? (HttpContent)new StringContent(Json) : new StreamContent(Slow ? new SlowStream(Data) : new MemoryStream(Data));
+            if (!api && !UnknownLength) response.Content.Headers.ContentLength = Data.Length;
+            return response;
+        }
+    }
+    private static async Task ServiceTests(string directory) {
+        Check(Updates.Parse(Metadata(), "0.0.2").Version == "0.0.3", "New release not found");
+        Check(Updates.Parse(Metadata(), "0.0.3") == null, "Same version offered");
+        Check(Updates.Parse(Metadata(), "0.0.4") == null, "Downgrade offered");
+        Check(Updates.Parse(Metadata("v0.0.10", asset:"0.0.10"), "0.0.9") != null, "Lexical version comparison");
+        Check(Updates.Parse(Metadata(draft:true), "0.0.2") == null, "Draft offered");
+        Check(Updates.Parse(Metadata(prerelease:true), "0.0.2") == null, "Prerelease offered");
+        Reject(() => Updates.Parse(Metadata("v0.0.3-beta"), "0.0.2"));
+        Reject(() => Updates.Parse(Metadata(asset:"0.0.4"), "0.0.2"));
+        Reject(() => Updates.Parse(Metadata(url:"https://example.com/setup.exe"), "0.0.2"));
+        Reject(() => Updates.Parse(Metadata(url:"http://github.com/BLACKHKER/PodRelay/releases/download/v0.0.3/PodRelay-Setup-0.0.3-x64.exe"), "0.0.2"));
+        Reject(() => Updates.Parse(Metadata(digest:""), "0.0.2"));
+        Reject(() => Updates.Parse(Metadata().Replace("180000", "300000000"), "0.0.2"));
+        var handler = new Handler();
+        using (var updates = new Updates(handler)) {
+            var update = await updates.Check(CancellationToken.None);
+            var progress = new Progress();
+            string path = await updates.Download(update, directory, progress, CancellationToken.None);
+            Check(File.ReadAllBytes(path).SequenceEqual(Payload), "Downloaded content changed");
+            Check(progress.Last == 100, "Download progress incomplete");
+            var command = Updates.InstallerCommand(path);
+            Check(command.FileName == path && command.UseShellExecute && command.Arguments == "", "Wrong installation handoff");
+            Directory.Delete(Path.GetDirectoryName(path), true);
+            handler.Data = Payload.Select(b => (byte)(b ^ 1)).ToArray();
+            try { await updates.Download(update, directory, null, CancellationToken.None); throw new Exception("Bad hash accepted"); }
+            catch (IOException) { }
+            handler.Data = Payload.Take(100).ToArray();
+            handler.UnknownLength = true;
+            try { await updates.Download(update, directory, null, CancellationToken.None); throw new Exception("Truncated download accepted"); }
+            catch (IOException) { }
+            Check(!Directory.EnumerateFileSystemEntries(directory).Any(), "Failed downloads left files behind");
+            handler.Status = HttpStatusCode.NotFound;
+            Check(await updates.Check(CancellationToken.None) == null, "No-release response mishandled");
+            handler.Status = (HttpStatusCode)429;
+            try { await updates.Check(CancellationToken.None); throw new Exception("Rate limit ignored"); }
+            catch (IOException) { }
+            handler.Wait = true;
+            using (var cancel = new CancellationTokenSource(100)) {
+                try { await updates.Check(cancel.Token); throw new Exception("Check not cancelled"); }
+                catch (OperationCanceledException) { }
+            }
+            using (var cancel = new CancellationTokenSource(100)) {
+                try { await updates.Download(update, directory, null, cancel.Token); throw new Exception("Download not cancelled"); }
+                catch (OperationCanceledException) { }
+            }
+            Check(!Directory.EnumerateFileSystemEntries(directory).Any(), "Cancelled download left files behind");
+            handler.Wait = false;
+            handler.Slow = true;
+            handler.Status = HttpStatusCode.OK;
+            handler.Data = Payload;
+            using (var cancel = new CancellationTokenSource(100)) {
+                try { await updates.Download(update, directory, null, cancel.Token); throw new Exception("Streaming download not cancelled"); }
+                catch (OperationCanceledException) { }
+            }
+            Check(!Directory.EnumerateFileSystemEntries(directory).Any(), "Cancelled stream left files behind");
+        }
+        Console.WriteLine("Update detection, version ordering, trusted assets, integrity, HTTP failures, cancellation and installer handoff passed.");
+    }
+    private static void UiTests() {
+        var app = new Application();
+        Window window;
+        using (var xaml = Assembly.GetExecutingAssembly().GetManifestResourceStream("Main.xaml"))
+            window = (Window)XamlReader.Load(xaml);
+        var handler = new Handler();
+        using (var desktop = new Desktop(window, new Updates(handler))) {
+            var method = typeof(Desktop).GetMethod("CheckUpdates", BindingFlags.NonPublic | BindingFlags.Instance);
+            var button = (Button)window.FindName("Update");
+            var label = (TextBlock)window.FindName("UpdateStatus");
+            foreach (int test in new[] { 0, 1, 2 }) {
+                handler.Json = test == 1 ? Metadata("v"+Release.Version, asset:Release.Version) : Metadata();
+                handler.Status = test == 2 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK;
+                method.Invoke(desktop, new object[] { true });
+                DateTime until = DateTime.UtcNow.AddSeconds(5);
+                while (!button.IsEnabled && DateTime.UtcNow < until) {
+                    var frame = new DispatcherFrame();
+                    Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => frame.Continue=false));
+                    Dispatcher.PushFrame(frame);
+                }
+                Check(button.IsEnabled, "UI remained disabled");
+                Check(test == 0 ? button.Content.ToString().Contains("0.0.3") :
+                      test == 1 ? label.Text.Contains("暂无新版本") : label.Text.Contains("检查失败"), "Unexpected update UI: "+label.Text);
+            }
+        }
+        app.Shutdown();
+        Console.WriteLine("WPF update indicator, latest-version status and network failure recovery passed.");
+    }
+    [STAThread]
+    private static int Main(string[] args) {
+        try { ServiceTests(args[0]).GetAwaiter().GetResult(); UiTests(); return 0; }
+        catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+    }
+}

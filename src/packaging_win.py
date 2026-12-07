@@ -51,7 +51,7 @@ def make_icon(path):
 def compile_gui(stage, icon):
     wpf = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/WPF"
     libs = ["System.dll", "System.Core.dll", "System.Drawing.dll", "System.Windows.Forms.dll",
-            "System.Security.dll", "System.Web.Extensions.dll", "System.Xaml.dll", "System.Xml.dll", "Microsoft.CSharp.dll"]
+            "System.Security.dll", "System.Net.Http.dll", "System.Web.Extensions.dll", "System.Xaml.dll", "System.Xml.dll", "Microsoft.CSharp.dll"]
     libs += [wpf/(name+".dll") for name in ("WindowsBase", "PresentationCore", "PresentationFramework")]
     csc(stage/"PodRelay.exe", [SRC/"Release.cs", *sorted((SRC/"desktop").glob("*.cs"))],
         [(SRC/"desktop/Main.xaml", "Main.xaml")], libs,

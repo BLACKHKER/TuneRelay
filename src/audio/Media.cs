@@ -9,23 +9,20 @@ namespace PodRelay.Audio
     {
         internal const int Frames = 352, Rate = 44100, Bytes = Frames * 4;
         // Uncompressed stereo channel-pair element. Samples start at bit 23 and are MSB-first.
-        internal static int Encode(byte[] pcm, byte[] frame)
+        internal static void Encode(byte[] pcm, byte[] frame)
         {
-            int peak = 0, carry = 2, dest = 2;
+            int carry = 2, dest = 2;
             frame[0] = 0x20;
             frame[1] = 0;
             for (int i = 0; i < Bytes; i += 2)
             {
                 int word = pcm[i] | (pcm[i + 1] << 8);
-                int signed = (short)word;
-                peak = Math.Max(peak, Math.Abs(signed));
                 frame[dest++] = (byte)(carry | (word >> 15));
                 frame[dest++] = (byte)(word >> 7);
                 carry = (word << 1) & 255;
             }
             frame[dest++] = (byte)(carry | 1);
             frame[dest] = 0xc0;
-            return peak;
         }
     }
 
@@ -100,12 +97,11 @@ namespace PodRelay.Audio
         }
         internal void Play(IAudioSource source, Timing clock, Aead cipher, Socket audio, Socket rtcp,
                            IPEndPoint destination, uint ssrc, ushort seq, uint timestamp, uint latency, WaitHandle stop,
-                           Action check, Action followMute, Action playing, Action<int> meter)
+                           Action check, Action followMute, Action playing)
         {
             Alac.Encode(samples, silent);
-            double next = Wire.Seconds, nextSync = 0, nextLevel = 0, nextMute = 0, lastInput = next;
+            double next = Wire.Seconds, nextSync = 0, nextMute = 0, lastInput = next;
             ulong counter = 0;
-            int peak = 0;
             bool priming = true;
             while (true)
             {
@@ -142,7 +138,7 @@ namespace PodRelay.Audio
                 if (!priming && pending.Count > 0)
                 {
                     pending.Take(samples);
-                    peak = Math.Max(peak, Alac.Encode(samples, frame));
+                    Alac.Encode(samples, frame);
                     input = frame;
                 }
                 else if (pending.Count == 0 && now - lastInput > 0.035)
@@ -170,12 +166,6 @@ namespace PodRelay.Audio
                 }
                 if (counter == 0)
                     playing();
-                if (now >= nextLevel)
-                {
-                    meter((int)Math.Round(100.0 * peak / 32768));
-                    peak = 0;
-                    nextLevel = now + 0.25;
-                }
                 seq++;
                 timestamp = unchecked(timestamp + Alac.Frames);
                 counter++;

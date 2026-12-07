@@ -90,7 +90,7 @@ namespace PodRelay.Audio
             lock (output)
             {
                 string line = json.Serialize(fields);
-                if (kind != "meter" && kind != "devices")
+                if (kind != "devices")
                     Log(line);
                 try
                 {

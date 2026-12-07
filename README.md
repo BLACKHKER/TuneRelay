@@ -1,24 +1,34 @@
-# PodRelay 0.0.1
+# PodRelay 0.0.2
 
 把 Windows 11 x64 上正在播放的系统声音通过 AirPlay 2 发送到一台 HomePod。浏览器、音乐播放器和游戏都可以继续使用各自的播放控件。
 
 ## 安装和首次播放
 
-1. 双击 **PodRelay-Setup-0.0.1-x64.exe**。在「安装位置」输入文件夹路径，或点「浏览」选择，然后点「安装」。默认位置为 `%LOCALAPPDATA%\Programs\PodRelay`。安装后可以从开始菜单打开。使用免安装版时，解压 **PodRelay-Portable-0.0.1-x64.zip** 到所选文件夹，运行其中的 **PodRelay.exe**。
+1. 双击 **PodRelay-Setup-0.0.2-x64.exe**。在「安装位置」输入文件夹路径，或点「浏览」选择，然后点「安装」。默认位置为 `%LOCALAPPDATA%\Programs\PodRelay`。安装后可以从开始菜单打开。使用免安装版时，解压 **PodRelay-Portable-0.0.2-x64.zip** 到所选文件夹，运行其中的 **PodRelay.exe**。
 2. 让电脑和音箱接入同一局域网。打开 PodRelay，选择音箱并点 **连接并播放**。列表会显示设备名称、地址以及设备广播的软件版本。也可以点 **输入 IP** 手动连接，默认端口为 7000。
-3. 在电脑上播放音乐或视频。状态区的电平显示电脑正在发送的声音，HomePod 的音量可在音箱上调节。点 **断开连接** 即可结束投放。
+3. 在电脑上播放音乐或视频。HomePod 的音量可在音箱上调节。点 **断开连接** 即可结束投放。
 
 ## 更改已安装的位置
 
-再次打开 **PodRelay-Setup-0.0.1-x64.exe**，向导会显示已登记的位置。选择新文件夹后点 **迁移安装**。开始菜单入口和已启用的登录自启快捷方式会指向新位置。音箱、密码和自动连接偏好保存在当前账户的应用数据目录，迁移后可以继续使用。
+再次打开 **PodRelay-Setup-0.0.2-x64.exe**，向导会显示已登记的位置。选择新文件夹后点 **迁移安装**。开始菜单入口和已启用的登录自启快捷方式会指向新位置。音箱、密码和自动连接偏好保存在当前账户的应用数据目录，迁移后可以继续使用。
 
 0.0.1 是 C# 版的起始版本号。向导也能识别原先的 1.0.0 和 1.1.0 安装版。在原目录点 **更新安装** 可直接升级。
 
 需要静默安装时，可以在 PowerShell 中指定完整路径。
 
 ```powershell
-Start-Process -FilePath .\PodRelay-Setup-0.0.1-x64.exe -ArgumentList '--quiet --install-dir "D:\音频软件\PodRelay"' -Wait
+Start-Process -FilePath .\PodRelay-Setup-0.0.2-x64.exe -ArgumentList '--quiet --install-dir "D:\音频软件\PodRelay"' -Wait
 ```
+
+## 检查更新
+
+0.0.2 起，程序启动时会在后台检查 [BLACKHKER/PodRelay 的最新正式 Release](https://github.com/BLACKHKER/PodRelay/releases)，持续运行时每隔六小时再检查。主界面底部也可以手动点 **检查更新**。网络不可用时仍可正常投放，失败详情可通过更新状态的鼠标悬停提示查看。
+
+发现新版本时显示 **↑ 更新到版本号**。点击并确认后，应用下载完整安装包，显示进度，并允许取消。只有大小和 GitHub 提供的 SHA-256 都校验通过后，才会打开安装向导，同时退出当前程序、停止投放并恢复本机静音状态。下载失败或取消时继续使用当前版本。
+
+安装版向导会读取原安装位置和设置，点 **更新安装** 完成升级，默认安装完成后重新打开 PodRelay。便携版同样下载安装 EXE 并进入安装流程；如要继续使用便携方式，请从 Release 手动下载 ZIP 解压替换。
+
+发布者需在公开仓库创建正式 Release（非草稿、非预发布），标签使用 `v0.0.3` 这样的三段版本号，上传同版本的 `PodRelay-Setup-0.0.3-x64.exe`，并设为 Latest。安装包需有 GitHub API 返回的 `sha256:` digest；缺少校验信息时应用不会下载安装。仅推送 Git 标签不会提供应用更新。旧的 0.0.1 没有检查功能，需要手动安装一次 0.0.2。
 
 ## 静音、重连和自启
 
@@ -30,7 +40,7 @@ Start-Process -FilePath .\PodRelay-Setup-0.0.1-x64.exe -ArgumentList '--quiet --
 
 - 如发现列表为空，可先点 **刷新**，或手动填写局域网 IPv4 地址。Windows 出现网络授权提示时，允许 PodRelay 的音频进程 **PodRelay.Audio.exe** 访问使用 HomePod 的专用网络。日志中的 **10013** 表示 Windows 拒绝了套接字操作。
 - 如提示配对被拒绝，在 iPhone 的 **家庭 → 家庭设置 → 扬声器与电视** 中检查访问方式。此发送端支持同一网络访问和扬声器播放密码。家庭中设了播放密码时，在 PodRelay 的 **连接选项** 中填写。成功连接后，密码通过当前 Windows 用户的 DPAPI 加密保存。[Apple 的 HomePod 访问设置说明](https://support.apple.com/zh-hans/guide/homepod/apdb68d3dec5/homepod)
-- 默认先协商 NTP 时钟，在时钟或音频会话协商失败时尝试 PTP。如果界面已有输入电平但音箱没有声音，可核对音箱音量，再断开连接，在 **连接选项 → 时钟模式** 中选择 PTP 后重连。
+- 默认先协商 NTP 时钟，在时钟或音频会话协商失败时尝试 PTP。如果界面显示正在投放，但播放音乐或视频时音箱没有声音，可核对音箱音量，再断开连接，在 **连接选项 → 时钟模式** 中选择 PTP 后重连。
 - **打开日志** 可查看最近的配对、协商和断线信息。应用设置和日志保存在 `%LOCALAPPDATA%\PodRelay`。安装版可从 Windows **设置 → 应用 → 已安装的应用** 中卸载。
 
 ## 源码与构建
@@ -47,17 +57,18 @@ py -3.12 -B src\build.py
 
 ## 性能
 
-本机以相同的 44.1 kHz、16 位立体声 PCM 输入，对比旧版 Python 和新版 C# 的 ALAC 打包、电平计算及 ChaCha20-Poly1305 加密。每帧 352 个采样点，每组 18,000 帧，预热后取五组中位数。旧版约 **21 微秒/帧**，C# 版约 **3.4 微秒/帧**。HomePod 的播放延迟还取决于网络和接收端协商的缓冲时间。
+移除电平显示前，本机以相同的 44.1 kHz、16 位立体声 PCM 输入，对比旧版 Python 和新版 C# 的 ALAC 打包、电平计算及 ChaCha20-Poly1305 加密。每帧 352 个采样点，每组 18,000 帧，预热后取五组中位数。旧版约 **21 微秒/帧**，C# 版约 **3.4 微秒/帧**。当前版本已移除电平计算，下述性能复测也不再包含该项计算。HomePod 的播放延迟还取决于网络和接收端协商的缓冲时间。
 
 ## 验证
 
 下面的命令从 EXE 提取内置 MSI 和实际软件文件，逐文件核对免安装 ZIP，然后在本机回环地址上验证配对、音频解密、时钟、重传、断开恢复和桌面程序的自动重连。
 
 ```powershell
-py -3.12 -B src\tests\verify_package.py PodRelay-Setup-0.0.1-x64.exe PodRelay-Portable-0.0.1-x64.zip .check\app
-.\src\tests\verify_location.ps1 -Installer .\PodRelay-Setup-0.0.1-x64.exe
+py -3.12 -B src\tests\verify_package.py PodRelay-Setup-0.0.2-x64.exe PodRelay-Portable-0.0.2-x64.zip .check\app
+.\src\tests\verify_location.ps1 -Installer .\PodRelay-Setup-0.0.2-x64.exe
 py -3.12 -B src\tests\verify_audio.py --app .check\app
 py -3.12 -B src\tests\verify_desktop.py --app .check\app
+py -3.12 -B src\tests\verify_updates.py
 ```
 
 如保留了旧版免安装包，可以复测同一组性能指标。
