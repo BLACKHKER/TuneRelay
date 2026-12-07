@@ -14,6 +14,21 @@ namespace PodRelay.Audio
     {
         internal volatile bool Mute;
         internal string Password, Clock;
+        internal int Serial;
+        private readonly object volumeLock = new object();
+        private int volume = -1, volumeRequest;
+        internal void QueueVolume(int percent, int request)
+        {
+            if (percent < 0 || percent > 100 || request < 1) throw new ArgumentOutOfRangeException(nameof(percent));
+            lock (volumeLock) { volume = percent; volumeRequest = request; }
+        }
+        internal bool TakeVolume(out int percent, out int request)
+        {
+            lock (volumeLock) {
+                percent = volume; request = volumeRequest; volume = -1;
+                return percent >= 0;
+            }
+        }
     }
 
     internal sealed class Events : IDisposable
@@ -130,12 +145,37 @@ namespace PodRelay.Audio
             return BinaryPlist.IsBinary(reply.Body) ? (Dictionary<string, object>)BinaryPlist.Decode(reply.Body)
                                                     : Map();
         }
-        private void Feedback(Control control, WaitHandle end)
+        private void Feedback(Control control, string uri, WaitHandle end)
         {
             try
             {
-                while (!end.WaitOne(2000))
-                    control.Request("POST", "/feedback");
+                var volume = new SpeakerVolume(control, uri);
+                double nextFeedback = Seconds + 2, nextVolume = 0;
+                int acknowledged = 0;
+                while (!end.WaitOne(100)) {
+                    if (Seconds >= nextFeedback) {
+                        control.Request("POST", "/feedback");
+                        nextFeedback = Seconds + 2;
+                    }
+                    if (end.WaitOne(0)) break;
+                    int percent, request;
+                    if (options.TakeVolume(out percent, out request)) {
+                        bool accepted = volume.Set(percent);
+                        acknowledged = request;
+                        if (end.WaitOne(0)) break;
+                        int? actual = volume.Read();
+                        report("volume", Map("percent", actual ?? (accepted ? (object)percent : null),
+                            "confirmed", actual.HasValue, "request", acknowledged,
+                            "message", accepted ? (actual.HasValue ? "" : "已设置，设备未回报当前音量") : "音量调整被设备拒绝"));
+                        nextVolume = Seconds + 2;
+                    } else if (Seconds >= nextVolume) {
+                        int? actual = volume.Read();
+                        report("volume", Map("percent", actual, "confirmed", actual.HasValue,
+                            "request", acknowledged,
+                            "message", actual.HasValue ? "" : "无法读取当前音量，可尝试调节"));
+                        nextVolume = Seconds + 2;
+                    }
+                }
             }
             catch (Exception error)
             {
@@ -264,7 +304,7 @@ namespace PodRelay.Audio
                         using (var cipher = new Aead(key))
                         {
                             control.Socket.ReceiveTimeout = 4000;
-                            feedback = new Thread(() => Feedback(control, end)) { IsBackground = true, Name = "AirPlay feedback" };
+                            feedback = new Thread(() => Feedback(control, uri, end)) { IsBackground = true, Name = "AirPlay control" };
                             feedback.Start();
                             new Media().Play(
                                 capture, timing, cipher, audio, rtcp, controlPeer, session, seq, ts, latency, stop,

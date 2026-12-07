@@ -17,6 +17,8 @@ using PodRelay;
 internal static class UpdateProbe
 {
     private static readonly byte[] Payload = Enumerable.Range(0, 180000).Select(i => (byte)(i % 251)).ToArray();
+    private static readonly string Future = new Version(new Version(Release.Version).Major,
+        new Version(Release.Version).Minor, new Version(Release.Version).Build + 1).ToString();
     private static string Hash(byte[] bytes) {
         using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
     }
@@ -51,7 +53,7 @@ internal static class UpdateProbe
     private sealed class Handler : HttpMessageHandler
     {
         internal HttpStatusCode Status = HttpStatusCode.OK;
-        internal string Json = Metadata("v0.0.4", asset:"0.0.4");
+        internal string Json = Metadata("v"+Future, asset:Future);
         internal byte[] Data = Payload;
         internal bool UnknownLength, Wait, Slow;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel) {
@@ -133,7 +135,7 @@ internal static class UpdateProbe
             var button = (Button)window.FindName("Update");
             var label = (TextBlock)window.FindName("UpdateStatus");
             foreach (int test in new[] { 0, 1, 2 }) {
-                handler.Json = test == 1 ? Metadata("v"+Release.Version, asset:Release.Version) : Metadata("v0.0.4", asset:"0.0.4");
+                handler.Json = test == 1 ? Metadata("v"+Release.Version, asset:Release.Version) : Metadata("v"+Future, asset:Future);
                 handler.Status = test == 2 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK;
                 method.Invoke(desktop, new object[] { true });
                 DateTime until = DateTime.UtcNow.AddSeconds(5);
@@ -143,15 +145,66 @@ internal static class UpdateProbe
                     Dispatcher.PushFrame(frame);
                 }
                 Check(button.IsEnabled, "UI remained disabled");
-                Check(test == 0 ? button.Content.ToString().Contains("0.0.4") :
+                Check(test == 0 ? button.Content.ToString().Contains(Future) :
                       test == 1 ? label.Text.Contains("暂无新版本") : label.Text.Contains("检查失败"), "Unexpected update UI: "+label.Text);
             }
+            var stateType = typeof(Desktop).GetNestedType("State", BindingFlags.NonPublic);
+            var set = typeof(Desktop).GetMethod("Set", BindingFlags.NonPublic | BindingFlags.Instance);
+            var receive = typeof(Desktop).GetMethod("ReceiveVolume", BindingFlags.NonPublic | BindingFlags.Instance);
+            var slider = (Slider)window.FindName("Volume");
+            var volumeLabel = (TextBlock)window.FindName("VolumeValue");
+            var sink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName, "--volume-sink") {
+                UseShellExecute=false, CreateNoWindow=true, RedirectStandardInput=true, RedirectStandardOutput=true });
+            var engine = typeof(Desktop).GetField("engine", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(desktop);
+            typeof(Engine).GetField("child", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(engine,sink);
+            Check(window.FindName("VolumeHint") == null, "Volume status row is still visible");
+            Check(!slider.IsEnabled && volumeLabel.Text == "—", "Disconnected volume is not unknown");
+            set.Invoke(desktop, new object[] { Enum.Parse(stateType, "Playing"), "Playing", "Loopback" });
+            Func<int,int?,bool,object[]> reading = (request, percent, confirmed) => new object[] {
+                new System.Collections.Generic.Dictionary<string,object> { {"request",request}, {"percent",percent},
+                    {"confirmed",confirmed}, {"message",""} } };
+            receive.Invoke(desktop, reading(0,40,true));
+            Check(slider.IsEnabled && slider.Value == 40 && volumeLabel.Text == "40%", "Receiver volume not shown");
+            int requestId = 0;
+            foreach (int target in new[] { 70, 80, 90 }) {
+                slider.Value = target;
+                var sent = sink.StandardOutput.ReadLineAsync();
+                Check(sent.Wait(2000), "Moving slider did not immediately send a command");
+                var command = new JavaScriptSerializer().Deserialize<System.Collections.Generic.Dictionary<string,object>>(sent.Result);
+                Check((string)command["cmd"] == "volume" && Convert.ToInt32(command["percent"]) == target &&
+                      Convert.ToInt32(command["request"]) == ++requestId && volumeLabel.Text == target+"%", "Immediate volume command incorrect");
+            }
+            receive.Invoke(desktop, reading(0,45,true));
+            Check(slider.Value == 90, "Poll interrupted user input");
+            receive.Invoke(desktop, reading(1,70,true));
+            Check(slider.Value == 90, "Old acknowledgement overwrote pending change");
+            receive.Invoke(desktop, reading(requestId,60,true));
+            Check(slider.Value == 60 && volumeLabel.Text == "60%", "Receiver readback not applied");
+            var writeOnly = reading(requestId,50,false);
+            ((System.Collections.Generic.Dictionary<string,object>)writeOnly[0])["message"] = "已设置，设备未回报当前音量";
+            receive.Invoke(desktop, writeOnly);
+            Check(volumeLabel.Text == "50%" && volumeLabel.ToolTip != null, "Write-only details missing from tooltip");
+            receive.Invoke(desktop, reading(requestId,null,false));
+            Check(volumeLabel.Text == "—", "Unknown volume fabricated");
+            set.Invoke(desktop, new object[] { Enum.Parse(stateType, "Idle"), "Idle", "" });
+            receive.Invoke(desktop, reading(requestId,80,true));
+            Check(!slider.IsEnabled && volumeLabel.Text == "—", "Disconnect left stale volume controls");
         }
         app.Shutdown();
         Console.WriteLine("WPF update indicator, latest-version status and network failure recovery passed.");
+        Console.WriteLine("WPF volume display, editing, acknowledgement order and disconnect reset passed.");
     }
     [STAThread]
     private static int Main(string[] args) {
+        if (args.Length > 0 && args[0] == "--volume-sink") {
+            string line;
+            while ((line = Console.ReadLine()) != null) {
+                Console.WriteLine(line); Console.Out.Flush();
+                if (line.Contains("shutdown")) break;
+            }
+            return 0;
+        }
         try { ServiceTests(args[0]).GetAwaiter().GetResult(); UiTests(); return 0; }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
     }

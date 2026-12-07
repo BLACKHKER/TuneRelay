@@ -84,6 +84,7 @@ def verify(exe, portable, output):
             assert "INSTALLDIR" in props["SecureCustomProperties"].split(";")
             upgrades = list(rows(db,"Upgrade",("VersionMin","VersionMax","Attributes","ActionProperty")))
             assert ("1.0.0","1.1.0","768","LEGACYPRODUCTS") in upgrades
+            assert ("",props["ProductVersion"],"512","PREVIOUS") in upgrades, "Rebuilt same-version packages must replace prior builds"
             sequence = {key:int(n) for key,n in rows(db,"InstallExecuteSequence",("Action","Sequence"))}
             assert sequence["InstallInitialize"] < sequence["RemoveExistingProducts"] < sequence["ProcessComponents"]
             shortcuts = list(rows(db,"Shortcut",("Directory_","Target","Arguments","WkDir")))
@@ -92,9 +93,11 @@ def verify(exe, portable, output):
             assert ("PodRelay.lnk","StartupFolder") in list(rows(db,"RemoveFile",("FileName","DirProperty")))
             output.mkdir(parents=True,exist_ok=True)
             expected = {}
-            for ident,component,name in rows(db,"File",("File","Component_","FileName")):
+            for ident,component,name,version in rows(db,"File",("File","Component_","FileName","Version")):
                 parent = components[component]
                 rel = Path(name.split("|")[-1])
+                if rel.suffix.lower() == ".exe":
+                    assert version == props["ProductVersion"] + ".0", f"Missing or incorrect MSI file version: {rel} ({version!r})"
                 while parent != "INSTALLDIR":
                     parent,folder = dirs[parent]
                     rel = Path(folder)/rel

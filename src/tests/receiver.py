@@ -190,8 +190,9 @@ class PeerWire:
             self.sock.sendall(prefix + self.tx.crypt(nonce, prefix, data))
             self.write_count += 1
 
-    def reply(self, cseq, data=b""):
-        self.send("RTSP/1.0 200 OK\r\nCSeq: " + cseq + "\r\nContent-Length: "+str(len(data)), data)
+    def reply(self, cseq, data=b"", code=200):
+        reason = "OK" if code == 200 else "Rejected"
+        self.send("RTSP/1.0 " + str(code) + " " + reason + "\r\nCSeq: " + cseq + "\r\nContent-Length: "+str(len(data)), data)
 
     def close(self):
         self.file.close()
@@ -202,9 +203,14 @@ class PeerWire:
 
 
 class Receiver:
-    def __init__(self, mode, listener=None, password="123456"):
+    def __init__(self, mode, listener=None, password="123456", volume_read="parameter", volume_write=True):
         self.mode = mode
         self.password = password
+        self.volume_read = volume_read
+        self.volume_write = volume_write
+        self.volume = -18.0
+        self.volume_sets = []
+        self.volume_limit = 100
         self.stack = contextlib.ExitStack()
         self.main = listener if listener is not None else self.bind(True)
         self.events = self.bind(True)
@@ -243,8 +249,33 @@ class Receiver:
                 method, path, _ = line.split()
                 payload, shared = b"", None
                 if path == "/info":
-                    payload = plistlib.dumps(dict(deviceID=DEVICE, name="Loopback", model="AudioAccessory5,1"),
-                                              fmt=plistlib.FMT_BINARY)
+                    details = dict(deviceID=DEVICE, name="Loopback", model="AudioAccessory5,1")
+                    if self.volume_read == "info":
+                        details["initialVolume"] = self.volume
+                    elif self.volume_read == "malformed":
+                        details["initialVolume"] = "unknown"
+                    payload = plistlib.dumps(details, fmt=plistlib.FMT_BINARY)
+                    if self.volume_read == "brokenplist" and self.recorded:
+                        payload = b"bplist00broken"
+                elif method == "GET_PARAMETER":
+                    assert data == b"volume\r\n" and headers["Content-Type"] == "text/parameters"
+                    if self.volume_read != "parameter":
+                        if self.volume_read == "malformed":
+                            wire.reply(headers["CSeq"], b"volume: NaN\r\n")
+                            continue
+                        wire.reply(headers["CSeq"], code=405)
+                        continue
+                    payload = ("\r\nvolume: %.6f\r\n" % self.volume).encode("ascii")
+                elif method == "SET_PARAMETER":
+                    assert headers["Content-Type"] == "text/parameters"
+                    assert data.startswith(b"volume: ")
+                    value = float(data.decode("ascii").split(":", 1)[1])
+                    assert value == -144.0 or -30.0 <= value <= 0.0
+                    if not self.volume_write:
+                        wire.reply(headers["CSeq"], code=403)
+                        continue
+                    self.volume_sets.append(value)
+                    self.volume = min(value, -30.0 + self.volume_limit * 0.3)
                 elif path == "/pair-setup":
                     item = decode_tlv(data)
                     assert headers["X-Apple-HKP"] == "4"

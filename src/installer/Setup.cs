@@ -15,6 +15,16 @@ internal static class Setup
 {
     private static readonly string Log = Path.Combine(Path.GetTempPath(), "PodRelay-install.log");
 
+    private static void VerifyPayload(string target)
+    {
+        foreach (string relative in new[] { "PodRelay.exe", @"engine\PodRelay.Audio.exe", @"engine\PodRelay.Native.dll" })
+        {
+            string path = Path.Combine(target, relative);
+            if (!File.Exists(path))
+                throw new IOException("安装后缺少程序文件：" + path + "。请重试安装。安装日志位于 " + Log);
+        }
+    }
+
     private static string Arguments(string msi, string target, bool repair, bool keepLogin)
     {
         // A quoted drive root must not end in a backslash immediately before the closing quote.
@@ -61,6 +71,8 @@ internal static class Setup
                     using (Process child = Process.Start(info))
                     {
                         child.WaitForExit();
+                        if (child.ExitCode == 0 || child.ExitCode == 3010)
+                            VerifyPayload(target);
                         return child.ExitCode;
                     }
                 }

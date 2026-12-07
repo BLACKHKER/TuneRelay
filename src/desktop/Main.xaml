@@ -87,6 +87,17 @@
                             FontWeight="SemiBold" Content="连接并播放"/>
                 </StackPanel>
             </Border>
+            <Border Background="White" CornerRadius="12" Padding="18,12" Margin="0,0,0,12">
+                <StackPanel>
+                    <DockPanel>
+                        <TextBlock x:Name="VolumeValue" Text="—" DockPanel.Dock="Right" FontWeight="SemiBold"/>
+                        <TextBlock Text="HomePod 音量" FontWeight="SemiBold"/>
+                    </DockPanel>
+                    <Slider x:Name="Volume" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                            IsMoveToPointEnabled="True" SmallChange="1" LargeChange="5" Margin="0,10,0,0"
+                            IsEnabled="False" AutomationProperties.Name="HomePod 音量"/>
+                </StackPanel>
+            </Border>
             <Border Background="White" CornerRadius="12" Padding="18,11" Margin="0,0,0,8">
                 <StackPanel>
                     <CheckBox x:Name="Mute" Content="连接后静音本机扬声器" Style="{StaticResource switch}"

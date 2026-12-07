@@ -229,6 +229,7 @@ namespace PodRelay.Audio
                         }
                         stop.Reset();
                         options = new SessionOptions { Mute = Convert.ToBoolean(command.Get("mute")),
+                                                       Serial = Convert.ToInt32(command["serial"]),
                                                        Clock = command.Str("clock", "auto"),
                                                        Password = command.Str("password") };
                         var sessionOptions = options;
@@ -243,6 +244,11 @@ namespace PodRelay.Audio
                     case "mute":
                         if (options != null)
                             options.Mute = Convert.ToBoolean(command.Get("enabled"));
+                        break;
+                    case "volume":
+                        if (options != null && playback != null && playback.IsAlive && !stop.WaitOne(0) &&
+                            Convert.ToInt32(command["serial"]) == options.Serial)
+                            options.QueueVolume(Convert.ToInt32(command["percent"]), Convert.ToInt32(command["request"]));
                         break;
                     }
                 }

@@ -43,6 +43,8 @@ namespace PodRelay
         private AvailableUpdate availableUpdate;
         private bool checkingUpdate, downloadingUpdate;
         private DateTime nextUpdateCheck = DateTime.MaxValue;
+        private bool syncingVolume;
+        private int volumeRequest;
 
         internal Desktop(Window window, Updates updates = null)
         {
@@ -80,6 +82,10 @@ namespace PodRelay
             Get<Button>("Logs").Click += (s,e) => OpenLog();
             Get<TextBlock>("UpdateStatus").Text = "当前版本 " + Release.Version;
             Get<Button>("Update").Click += (s,e) => UpdateClicked();
+            Get<Slider>("Volume").ValueChanged += (s,e) => {
+                if (syncingVolume || state != State.Playing) return;
+                SendVolume();
+            };
             mute.Click += (s,e) => {
                 prefs.Mute = mute.IsChecked == true; Save();
                 engine.Send(new {cmd="mute", enabled=prefs.Mute});
@@ -166,6 +172,8 @@ namespace PodRelay
                 value == State.Error || value == State.Waiting ? "#FAC58B" :
                 value == State.Connecting ? "#AEC5FF" : "#A6B2D1";
             Get<Ellipse>("StatusLight").Fill = (Brush)new BrushConverter().ConvertFromString(color);
+            Get<Slider>("Volume").IsEnabled = value == State.Playing;
+            if (value != State.Playing && value != State.Connecting) ResetVolume();
             string hint = "PodRelay · " + title + (value == State.Playing && target != null ? " · " + target.name : "");
             tray.Text = hint.Length > 62 ? hint.Substring(0,62) : hint;
             Controls();
@@ -235,6 +243,7 @@ namespace PodRelay
         private void StartSession(Receiver receiver, bool automatic)
         {
             if (quitting || !ready || inSession || receiver == null) return;
+            ResetVolume();
             target = receiver;
             passwordInUse = Same(receiver, Selected) ? password.Password : prefs.PasswordFor(receiver);
             wantPlay = true; inSession = true; serial++;
@@ -319,6 +328,7 @@ namespace PodRelay
                     Set(State.Playing, "正在投放", target.name + "   ·   AirPlay 2 / " + Str(m,"mode"));
                     break;
                 case "notice": Notice(Str(m,"message")); break;
+                case "volume": ReceiveVolume(m); break;
                 case "ended":
                     inSession = false; passwordInUse = "";
                     string why = Str(m,"message");
@@ -340,6 +350,43 @@ namespace PodRelay
                 if (File.Exists(path)) Process.Start(new ProcessStartInfo("notepad.exe", "\"" + path + "\"") { UseShellExecute=false });
                 else Notice("音频服务尚未生成日志。");
             } catch (Exception ex) { Notice(ex.Message); }
+        }
+
+        private void ResetVolume()
+        {
+            volumeRequest = 0;
+            syncingVolume = true;
+            Get<Slider>("Volume").Value = 0;
+            syncingVolume = false;
+            Get<TextBlock>("VolumeValue").Text = "—";
+            Get<TextBlock>("VolumeValue").ToolTip = null;
+        }
+        private void SendVolume()
+        {
+            if (state != State.Playing || quitting) return;
+            volumeRequest++;
+            int percent = (int)Get<Slider>("Volume").Value;
+            var label = Get<TextBlock>("VolumeValue");
+            label.Text = percent + "%";
+            label.ToolTip = null;
+            if (!engine.Send(new { cmd="volume", serial=serial, request=volumeRequest, percent=percent })) {
+                label.Text = "—";
+                label.ToolTip = "音频服务不可用，未调整音量";
+            }
+        }
+        private void ReceiveVolume(Dictionary<string,object> message)
+        {
+            if (state != State.Playing && state != State.Connecting) return;
+            if (Convert.ToInt32(message["request"]) < volumeRequest) return;
+            object value;
+            bool known = message.TryGetValue("percent", out value) && value != null;
+            Get<TextBlock>("VolumeValue").Text = known ? Convert.ToInt32(value) + "%" : "—";
+            Get<TextBlock>("VolumeValue").ToolTip = String.IsNullOrEmpty(Str(message,"message")) ? null : Str(message,"message");
+            if (known && !Get<Slider>("Volume").IsMouseCaptureWithin) {
+                syncingVolume = true;
+                Get<Slider>("Volume").Value = Convert.ToInt32(value);
+                syncingVolume = false;
+            }
         }
 
         private async void CheckUpdates(bool manual)

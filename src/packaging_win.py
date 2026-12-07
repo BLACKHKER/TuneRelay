@@ -1,5 +1,6 @@
 """Build a per-user Windows Installer database and embed it in the EXE installer."""
 import hashlib
+import ctypes as c
 import math
 import os
 from pathlib import Path
@@ -14,6 +15,21 @@ NAMESPACE = uuid.UUID("054e1ec5-c118-49ad-91f0-f7595bb923a5")
 LEGACY = "{B97474EB-22D1-4162-8E93-A9558F0207D1}"
 LEGACY_UPGRADE = "{9F4BAD64-7EEC-4C7D-890A-F2FDD1170C57}"
 UPGRADE = "{3F00F857-49F5-40FB-9206-7336FCC1B9F1}"
+
+
+def file_version(path):
+    """Use the PE's real version metadata for Windows Installer file costing."""
+    api = c.WinDLL("msi").MsiGetFileVersionW
+    api.argtypes = [c.c_wchar_p, c.c_wchar_p, c.POINTER(c.c_uint), c.c_wchar_p, c.POINTER(c.c_uint)]
+    api.restype = c.c_uint
+    version, language = c.create_unicode_buffer(256), c.create_unicode_buffer(1024)
+    version_size, language_size = c.c_uint(len(version)), c.c_uint(len(language))
+    status = api(str(path), version, c.byref(version_size), language, c.byref(language_size))
+    if status == 1006:  # ERROR_FILE_INVALID: no version resource (e.g. the native DLL).
+        return None, None
+    if status:
+        raise c.WinError(status)
+    return version.value or None, language.value or None
 
 
 def guid(namespace, name):
@@ -61,8 +77,12 @@ def compile_gui(stage, icon):
 def make_installer(stage, work, icon):
     import msilib as msi
     from msilib import schema, sequence
-    primary = guid(NAMESPACE, VERSION + "/primary")
-    alternate = guid(NAMESPACE, VERSION + "/alternate")
+    # A rebuilt installer is a new product even when the visible version stays the
+    # same. The shared UpgradeCode and inclusive version range replace the prior
+    # build instead of trying to repair it from an MSI with a different hash.
+    build_id = uuid.uuid4()
+    primary = guid(build_id, VERSION + "/primary")
+    alternate = guid(build_id, VERSION + "/alternate")
     msi_path = work/"Primary.msi"
     db = msi.init_database(str(msi_path), schema, "PodRelay", primary, VERSION, "PodRelay")
     summary = db.GetSummaryInformation(4)
@@ -117,7 +137,8 @@ def make_installer(stage, work, icon):
         component_names[name] = rel.as_posix()
         parent.start_component(name, feature, flags=0, keyfile=path.name,
                                uuid=guid(uuid.UUID(primary), rel.as_posix()))
-        identifier = parent.add_file(path.name)
+        version, language = file_version(path)
+        identifier = parent.add_file(path.name, version=version, language=language)
         if rel.as_posix() == "PodRelay.exe":
             exe_component, exe_file = name, identifier
     # The desktop manages the login shortcut while running. Re-evaluate its current state on repair.

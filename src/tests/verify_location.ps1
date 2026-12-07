@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string] $Installer)
+param([Parameter(Mandatory)][string] $Installer, [string] $App)
 
 $ErrorActionPreference = 'Stop'
 $path = (Resolve-Path -LiteralPath $Installer).Path
@@ -13,6 +13,7 @@ $installedType = $assembly.GetType('InstalledProduct', $true)
 $select = $package.GetMethod('SelectProduct', $flags)
 $extract = $package.GetMethod('Extract', $flags)
 $normalize = $package.GetMethod('NormalizeDirectory', $flags)
+$verifyPayload = $assembly.GetType('Setup', $true).GetMethod('VerifyPayload', $flags)
 $wi = New-Object -ComObject WindowsInstaller.Installer
 $wi.UILevel = 2
 
@@ -25,7 +26,7 @@ function Installed($code, $dir) {
         $null, [object[]]@($code, $dir), $null)
 }
 
-function Cost($msi, $request, $saved, $expected, $isUpgrade) {
+function Cost($msi, $request, $saved, $expected, $isUpgrade, $checkFiles = $false) {
     $s = $wi.OpenPackage($msi, 1)
     try {
         $s.Property('StartupFolder') = $startup + '\'
@@ -45,6 +46,28 @@ function Cost($msi, $request, $saved, $expected, $isUpgrade) {
         Check ($expected + '\') ($s.Property('ARPINSTALLLOCATION')) 'Registered location'
         $condition = '(KEEPLOGIN OR LOGINLINK) AND (PREVIOUS OR LEGACYPRODUCTS OR Installed)'
         Check ([int][bool]$isUpgrade) ($s.EvaluateCondition($condition)) 'Login state during legacy upgrade'
+        if ($checkFiles) {
+            $s.FeatureRequestState('Main') = 3
+            $db = $wi.OpenDatabase($msi, 0)
+            $view = $db.OpenView('SELECT `Component_`, `FileName`, `Version` FROM `File`')
+            try {
+                $view.Execute()
+                while ($record = $view.Fetch()) {
+                    try {
+                        $component = $record.StringData(1)
+                        Check 3 ($s.ComponentRequestState($component)) ('Install action for ' + $record.StringData(2))
+                        $name = $record.StringData(2).Split('|')[-1]
+                        $folder = if ($name -eq 'PodRelay.exe') { $expected } else { [IO.Path]::Combine($expected, 'engine') }
+                        $actualVersion = [string][Diagnostics.FileVersionInfo]::GetVersionInfo([IO.Path]::Combine($folder, $name)).FileVersion
+                        Check $actualVersion ($record.StringData(3)) ('MSI version matches PE metadata for ' + $name)
+                    } finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($record) }
+                }
+            } finally {
+                $view.Close()
+                [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($view)
+                [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($db)
+            }
+        }
     } finally {
         [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($s)
     }
@@ -57,6 +80,7 @@ $firstMsi = [IO.Path]::Combine($work, 'a.msi')
 $secondMsi = [IO.Path]::Combine($work, 'b.msi')
 $firstCopy = [IO.Path]::Combine($work, 'a-repeat.msi')
 $secondCopy = [IO.Path]::Combine($work, 'b-repeat.msi')
+$existing = [IO.Path]::Combine($work, 'Existing App')
 try {
     [IO.File]::WriteAllBytes($shortcut, [byte[]]@())
     $old = [IO.Path]::Combine($work, 'Old Location')
@@ -77,9 +101,23 @@ try {
     Cost $firstMsi $target $null $target $false
     Cost $firstMsi $null $old $old $false
     Cost $secondMsi $target $old $target $true
+    if ($App) {
+        $appPath = (Resolve-Path -LiteralPath $App).Path
+        [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($existing, 'engine'))
+        foreach ($relative in 'PodRelay.exe', 'engine\PodRelay.Audio.exe', 'engine\PodRelay.Native.dll') {
+            $missingRejected = $false
+            try { $verifyPayload.Invoke($null, [object[]]@($existing)) }
+            catch { $missingRejected = $_.Exception.GetBaseException() -is [IO.IOException] }
+            Check $true $missingRejected ('Missing payload rejected before adding ' + $relative)
+            [IO.File]::Copy([IO.Path]::Combine($appPath, $relative), [IO.Path]::Combine($existing, $relative))
+        }
+        $verifyPayload.Invoke($null, [object[]]@($existing))
+        Cost $firstMsi $existing $null $existing $false $true
+        Cost $secondMsi $existing $old $existing $true $true
+    }
     $process = Start-Process -FilePath $path -ArgumentList '--quiet --install-dir relative' -WindowStyle Hidden -Wait -PassThru
     Check 87 $process.ExitCode 'Invalid silent install argument'
-    Write-Output 'Verified both MSI packages, Unicode and space-containing paths, repair, relocation, legacy migration planning, and login shortcut detection.'
+    Write-Output 'Verified MSI repair/relocation planning, payload completeness, and same-version existing-file install actions when -App is supplied.'
 } finally {
     [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($wi)
     [IO.File]::Delete($firstMsi)
@@ -87,6 +125,13 @@ try {
     [IO.File]::Delete($firstCopy)
     [IO.File]::Delete($secondCopy)
     [IO.File]::Delete($shortcut)
+    if ([IO.Directory]::Exists($existing)) {
+        foreach ($relative in 'PodRelay.exe', 'engine\PodRelay.Audio.exe', 'engine\PodRelay.Native.dll') {
+            [IO.File]::Delete([IO.Path]::Combine($existing, $relative))
+        }
+        [IO.Directory]::Delete([IO.Path]::Combine($existing, 'engine'))
+        [IO.Directory]::Delete($existing)
+    }
     [IO.Directory]::Delete($startup)
     [IO.Directory]::Delete($work)
 }
