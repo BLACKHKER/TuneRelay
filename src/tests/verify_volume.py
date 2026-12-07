@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 blackhker and contributors
+
 """Test the packaged engine against a receiver that independently owns its volume."""
 import json
 import queue

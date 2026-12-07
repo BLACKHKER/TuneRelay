@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 blackhker and contributors
+
 """Build a per-user Windows Installer database and embed it in the EXE installer."""
 import hashlib
 import ctypes as c

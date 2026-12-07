@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 blackhker and contributors
+
 """Exercise the released C# sender against an independent loopback AirPlay receiver."""
 import argparse
 import datetime

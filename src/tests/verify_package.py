@@ -1,7 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 blackhker and contributors
+
 """Extract the released EXE/MSI/CAB and compare it with the portable build."""
 import argparse
 import ctypes as c
 import hashlib
+import json
 import msilib
 from pathlib import Path
 import subprocess
@@ -58,7 +62,7 @@ def rows(db, table, fields):
         view.Close()
 
 
-def verify(exe, portable, output):
+def verify(exe, portable, output, manifest=None):
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
         msi = work/"product.msi"
@@ -109,9 +113,23 @@ def verify(exe, portable, output):
         finally:
             db.Close()
         with zipfile.ZipFile(portable) as archive:
-            assert set(expected) == {"PodRelay.exe", "engine/PodRelay.Audio.exe", "engine/PodRelay.Native.dll"}
+            assert set(expected) == {"PodRelay.exe", "engine/PodRelay.Audio.exe", "engine/PodRelay.Native.dll", "LICENSE", "NOTICE"}
             assert set(archive.namelist()) == set(expected)
             assert all(hashlib.sha256(archive.read(n)).digest() == digest for n,digest in expected.items())
+            root = Path(__file__).resolve().parents[2]
+            for name in ("LICENSE", "NOTICE"):
+                assert archive.read(name) == (root / name).read_bytes(), f"Distribution has missing or altered {name}"
+        if manifest:
+            metadata = json.loads(manifest.read_text("utf-8"))
+            tag = metadata["tag_name"]
+            assert tag in (props["ProductVersion"], "v" + props["ProductVersion"])
+            assert not metadata["draft"] and not metadata["prerelease"]
+            asset, = metadata["assets"]
+            assert asset["name"] == exe.name and asset["state"] == "uploaded"
+            assert asset["size"] == exe.stat().st_size
+            assert asset["digest"] == "sha256:" + hashlib.sha256(exe.read_bytes()).hexdigest()
+            assert asset["browser_download_url"] == f"https://github.com/BLACKHKER/PodRelay/releases/download/{tag}/{exe.name}"
+            print("Verified update.json tag, trusted download URL, size and SHA-256 against the installer.")
         print(f"Verified repeatable MSI extraction, EXE, MSI directory/shortcut/uninstall tables, and {len(expected)} CAB files against ZIP.")
 
 
@@ -120,5 +138,6 @@ if __name__ == "__main__":
     parser.add_argument("installer", type=Path)
     parser.add_argument("portable", type=Path)
     parser.add_argument("destination", type=Path)
+    parser.add_argument("--manifest", type=Path)
     opts = parser.parse_args()
-    verify(opts.installer.resolve(),opts.portable.resolve(),opts.destination.resolve())
+    verify(opts.installer.resolve(),opts.portable.resolve(),opts.destination.resolve(),opts.manifest)

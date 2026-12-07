@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 blackhker and contributors
+
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -406,9 +409,10 @@ namespace PodRelay
                              "发现新版本 " + availableUpdate.Version;
             } catch (Exception ex) {
                 if (quitting) return;
-                label.ToolTip = ex.Message;
+                RecordUpdateFailure(ex);
+                label.ToolTip = ex.ToString();
                 label.Text = availableUpdate != null ? "发现新版本 " + availableUpdate.Version :
-                             manual ? "检查失败，请检查网络后重试" : "当前版本 " + Release.Version + " · 暂时无法检查更新";
+                             "检查失败：" + Updates.Explain(ex);
             } finally {
                 checkingUpdate = false;
                 if (!quitting) {
@@ -452,9 +456,10 @@ namespace PodRelay
                     Quit();
                 } catch (Exception ex) {
                     if (!quitting) {
+                        if (!cancel.IsCancellationRequested) RecordUpdateFailure(ex);
                         label.Text = cancel.IsCancellationRequested ? "已取消下载，可重新更新" :
-                                     "更新失败，请重试（详情见提示）";
-                        label.ToolTip = ex.Message;
+                                     "更新失败：" + Updates.Explain(ex);
+                        label.ToolTip = ex.ToString();
                     }
                 } finally {
                     downloadingUpdate = false;
@@ -462,6 +467,16 @@ namespace PodRelay
                     if (!quitting) button.Content = "↑ 更新到 " + availableUpdate.Version;
                 }
             }
+        }
+
+        private static void RecordUpdateFailure(Exception error)
+        {
+            try {
+                Directory.CreateDirectory(Preferences.DirectoryPath);
+                string path = Path.Combine(Preferences.DirectoryPath, "updates.log");
+                if (File.Exists(path) && new FileInfo(path).Length > 512000) File.Delete(path);
+                File.AppendAllText(path, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + error + Environment.NewLine);
+            } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
 

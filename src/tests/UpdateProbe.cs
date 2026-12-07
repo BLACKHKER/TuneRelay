@@ -1,10 +1,17 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 blackhker and contributors
+
 using System;
 using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Security;
+using System.Net.Sockets;
 using System.Reflection;
+using System.Security.Authentication;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
@@ -53,20 +60,34 @@ internal static class UpdateProbe
     private sealed class Handler : HttpMessageHandler
     {
         internal HttpStatusCode Status = HttpStatusCode.OK;
+        internal HttpStatusCode ManifestStatus = HttpStatusCode.NotFound;
         internal string Json = Metadata("v"+Future, asset:Future);
+        internal string Reset;
+        internal int ApiCalls;
         internal byte[] Data = Payload;
         internal bool UnknownLength, Wait, Slow;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel) {
             if (Wait) await Task.Delay(Timeout.Infinite, cancel);
             bool api = request.RequestUri.Host == "api.github.com";
+            bool manifest = request.RequestUri.AbsolutePath.EndsWith("/update.json", StringComparison.Ordinal);
+            if (api) ApiCalls++;
             Check(request.Headers.UserAgent.ToString().Contains("PodRelay/"), "Missing user agent");
-            var response = new HttpResponseMessage(Status) { RequestMessage=request };
-            response.Content = api ? (HttpContent)new StringContent(Json) : new StreamContent(Slow ? new SlowStream(Data) : new MemoryStream(Data));
-            if (!api && !UnknownLength) response.Content.Headers.ContentLength = Data.Length;
+            var response = new HttpResponseMessage(manifest ? ManifestStatus : Status) { RequestMessage=request };
+            if (api && Reset != null) {
+                response.Headers.Add("X-RateLimit-Remaining", "0");
+                response.Headers.Add("X-RateLimit-Reset", Reset);
+            }
+            response.Content = api || manifest ? (HttpContent)new StringContent(Json) : new StreamContent(Slow ? new SlowStream(Data) : new MemoryStream(Data));
+            if (!api && !manifest && !UnknownLength) response.Content.Headers.ContentLength = Data.Length;
             return response;
         }
     }
     private static async Task ServiceTests(string directory) {
+        Check(Updates.Explain(new IOException("发布版本号格式不正确。")).Contains("版本号"), "Metadata error masked as network failure");
+        Check(Updates.Explain(new HttpRequestException("Failed", new System.Net.Sockets.SocketException(10013))).Contains("Windows"), "Firewall error hidden");
+        Check(Updates.Explain(new TaskCanceledException()).Contains("超时"), "Timeout error hidden");
+        Check(Updates.Explain(new HttpRequestException("Failed", new ArgumentException("Invalid protocol", "sslProtocolType"))).Contains("TLS"),
+              "TLS compatibility error misreported as network failure");
         Check(Updates.Parse(Metadata(), "0.0.2").Version == "0.0.3", "New release not found");
         Check(Updates.Parse(Metadata(), "0.0.3") == null, "Same version offered");
         Check(Updates.Parse(Metadata(), "0.0.4") == null, "Downgrade offered");
@@ -100,8 +121,22 @@ internal static class UpdateProbe
             handler.Status = HttpStatusCode.NotFound;
             Check(await updates.Check(CancellationToken.None) == null, "No-release response mishandled");
             handler.Status = (HttpStatusCode)429;
+            handler.Reset = DateTimeOffset.UtcNow.AddMinutes(20).ToUnixTimeSeconds().ToString();
             try { await updates.Check(CancellationToken.None); throw new Exception("Rate limit ignored"); }
-            catch (IOException) { }
+            catch (IOException ex) { Check(ex.Message.Contains("后重试"), "API reset time not shown"); }
+            int before = handler.ApiCalls;
+            try { await updates.Check(CancellationToken.None); throw new Exception("API cooldown ignored"); }
+            catch (IOException) { Check(handler.ApiCalls == before, "API retried before its reset time"); }
+            handler.ManifestStatus = HttpStatusCode.OK;
+            Check((await updates.Check(CancellationToken.None)).Version == Future && handler.ApiCalls == before,
+                  "Manifest did not bypass the exhausted API quota");
+            handler.Json = Metadata("v"+Release.Version, asset:Release.Version);
+            Check(await updates.Check(CancellationToken.None) == null && handler.ApiCalls == before,
+                  "Up-to-date manifest unnecessarily queried API");
+            handler.Json = Metadata("v"+Future, asset:Future, digest:"");
+            try { await updates.Check(CancellationToken.None); throw new Exception("Manifest without digest accepted"); }
+            catch (IOException) { Check(handler.ApiCalls == before, "Invalid manifest fell back to API"); }
+            handler.Json = Metadata("v"+Future, asset:Future);
             handler.Wait = true;
             using (var cancel = new CancellationTokenSource(100)) {
                 try { await updates.Check(cancel.Token); throw new Exception("Check not cancelled"); }
@@ -124,6 +159,47 @@ internal static class UpdateProbe
         }
         Console.WriteLine("Update detection, version ordering, trusted assets, integrity, HTTP failures, cancellation and installer handoff passed.");
     }
+    private static void TlsHandshake()
+    {
+        using (var rsa = RSA.Create()) {
+            rsa.KeySize = 2048;
+            var request = new CertificateRequest("CN=localhost", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            using (var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddHours(1))) {
+                var listener = new TcpListener(IPAddress.Loopback, 0);
+                listener.Start();
+                try {
+                    var serving = Task.Run(() => {
+                        using (var peer = listener.AcceptTcpClient())
+                        using (var tls = new SslStream(peer.GetStream())) {
+                            peer.ReceiveTimeout = peer.SendTimeout = 5000;
+                            tls.AuthenticateAsServer(certificate, false, SslProtocols.Tls12, false);
+                            tls.WriteByte(42);
+                        }
+                    });
+                    bool clientCompleted = false;
+                    try {
+                        using (var connection = new TcpClient()) {
+                            connection.Connect((IPEndPoint)listener.LocalEndpoint);
+                            connection.ReceiveTimeout = connection.SendTimeout = 5000;
+                            // Trust only this temporary test certificate; the system trust store is untouched.
+                            using (var tls = new SslStream(connection.GetStream(), false,
+                                (sender, cert, chain, errors) => cert != null && cert.GetCertHashString() == certificate.GetCertHashString())) {
+                                tls.AuthenticateAsClient("localhost", null, SslProtocols.None, false);
+                                Check(tls.ReadByte() == 42 && tls.SslProtocol == SslProtocols.Tls12,
+                                      "OS-default TLS negotiation failed");
+                            }
+                        }
+                        clientCompleted = true;
+                    } finally {
+                        try {
+                            if (!serving.Wait(7000)) throw new Exception("TLS fixture did not stop");
+                        } catch (AggregateException) when (!clientCompleted) { }
+                    }
+                } finally { listener.Stop(); }
+            }
+        }
+        Console.WriteLine("Real loopback TLS handshake with OS-default protocol selection passed.");
+    }
     private static void UiTests() {
         var app = new Application();
         Window window;
@@ -134,6 +210,7 @@ internal static class UpdateProbe
             var method = typeof(Desktop).GetMethod("CheckUpdates", BindingFlags.NonPublic | BindingFlags.Instance);
             var button = (Button)window.FindName("Update");
             var label = (TextBlock)window.FindName("UpdateStatus");
+            Check(((Button)window.FindName("Logs")).Visibility == Visibility.Collapsed, "Log button still visible");
             foreach (int test in new[] { 0, 1, 2 }) {
                 handler.Json = test == 1 ? Metadata("v"+Release.Version, asset:Release.Version) : Metadata("v"+Future, asset:Future);
                 handler.Status = test == 2 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK;
@@ -147,6 +224,7 @@ internal static class UpdateProbe
                 Check(button.IsEnabled, "UI remained disabled");
                 Check(test == 0 ? button.Content.ToString().Contains(Future) :
                       test == 1 ? label.Text.Contains("暂无新版本") : label.Text.Contains("检查失败"), "Unexpected update UI: "+label.Text);
+                if (test == 2) Check(label.Text.Contains("503") && !label.Text.Contains("检查网络"), "HTTP error misreported as network failure");
             }
             var stateType = typeof(Desktop).GetNestedType("State", BindingFlags.NonPublic);
             var set = typeof(Desktop).GetMethod("Set", BindingFlags.NonPublic | BindingFlags.Instance);
@@ -205,7 +283,16 @@ internal static class UpdateProbe
             }
             return 0;
         }
-        try { ServiceTests(args[0]).GetAwaiter().GetResult(); UiTests(); return 0; }
+        try {
+            ServiceTests(args[0]).GetAwaiter().GetResult();
+            try { TlsHandshake(); }
+            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == unchecked((int)0x8009030E)) {
+                // Restricted Windows accounts may be unable to acquire Schannel credentials.
+                // The original sslProtocolType ArgumentException must still fail this test.
+                Console.WriteLine("TLS protocol initialization passed; full handshake unavailable: sandbox Schannel credentials (SEC_E_NO_CREDENTIALS).");
+            }
+            UiTests(); return 0;
+        }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
     }
 }

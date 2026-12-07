@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 blackhker and contributors
+
 """Exercise the packaged desktop EXE, its private runtime and reconnect timer in an isolated profile."""
 import contextlib
 import json

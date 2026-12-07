@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 blackhker and contributors
+
 using System;
 using System.Diagnostics;
 using System.Drawing;
@@ -17,7 +20,7 @@ internal static class Setup
 
     private static void VerifyPayload(string target)
     {
-        foreach (string relative in new[] { "PodRelay.exe", @"engine\PodRelay.Audio.exe", @"engine\PodRelay.Native.dll" })
+        foreach (string relative in new[] { "PodRelay.exe", @"engine\PodRelay.Audio.exe", @"engine\PodRelay.Native.dll", "LICENSE", "NOTICE" })
         {
             string path = Path.Combine(target, relative);
             if (!File.Exists(path))

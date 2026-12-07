@@ -1,5 +1,10 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 blackhker and contributors
+
 """Run with 64-bit CPython 3.12 on Windows. No packages are downloaded."""
 import argparse
+import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -56,9 +61,23 @@ def csc(output, sources, resources=(), references=(), options=(), target="winexe
                     *options, *map(str, sources)], check=True)
 
 
-def build(stage, work):
+def write_update_manifest(installer, tag):
+    payload = installer.read_bytes()
+    manifest = ROOT / "update.json"
+    manifest.write_text(json.dumps({
+        "tag_name": tag, "draft": False, "prerelease": False,
+        "assets": [{"name": installer.name, "state": "uploaded", "size": len(payload),
+                    "digest": "sha256:" + hashlib.sha256(payload).hexdigest(),
+                    "browser_download_url": "https://github.com/BLACKHKER/PodRelay/releases/download/" + tag + "/" + installer.name}]
+    }, indent=2) + "\n", encoding="utf-8")
+    print(manifest)
+
+
+def build(stage, work, tag):
     engine = stage / "engine"
     engine.mkdir(parents=True, exist_ok=True)
+    for name in ("LICENSE", "NOTICE"):
+        shutil.copyfile(ROOT / name, stage / name)
     compile_native(engine/"PodRelay.Native.dll", work)
     from packaging_win import make_icon, compile_gui, make_installer
     icon = work / "PodRelay.ico"
@@ -74,6 +93,7 @@ def build(stage, work):
             if path.is_file():
                 archive.write(path, path.relative_to(stage))
     print(portable)
+    write_update_manifest(ROOT / ("PodRelay-Setup-"+VERSION+"-x64.exe"), tag)
 
 
 if __name__ == "__main__":
@@ -81,10 +101,11 @@ if __name__ == "__main__":
         raise SystemExit("请用 Windows x64 CPython 3.12 构建。")
     parser = argparse.ArgumentParser()
     parser.add_argument("--stage", type=Path, help="保留可直接运行的程序目录")
+    parser.add_argument("--tag", default="v"+VERSION, choices=["v"+VERSION, VERSION], help="与 GitHub Release 的标签完全一致")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="podrelay-build-") as temp:
         work = Path(temp)
         stage = work/"app"
-        build(stage, work)
+        build(stage, work, args.tag)
         if args.stage:
             shutil.copytree(stage, args.stage.resolve(), dirs_exist_ok=True)

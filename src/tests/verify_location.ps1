@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 blackhker and contributors
+
 param([Parameter(Mandatory)][string] $Installer, [string] $App)
 
 $ErrorActionPreference = 'Stop'
@@ -57,7 +60,7 @@ function Cost($msi, $request, $saved, $expected, $isUpgrade, $checkFiles = $fals
                         $component = $record.StringData(1)
                         Check 3 ($s.ComponentRequestState($component)) ('Install action for ' + $record.StringData(2))
                         $name = $record.StringData(2).Split('|')[-1]
-                        $folder = if ($name -eq 'PodRelay.exe') { $expected } else { [IO.Path]::Combine($expected, 'engine') }
+                        $folder = if ($name -in @('PodRelay.exe', 'LICENSE', 'NOTICE')) { $expected } else { [IO.Path]::Combine($expected, 'engine') }
                         $actualVersion = [string][Diagnostics.FileVersionInfo]::GetVersionInfo([IO.Path]::Combine($folder, $name)).FileVersion
                         Check $actualVersion ($record.StringData(3)) ('MSI version matches PE metadata for ' + $name)
                     } finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($record) }
@@ -104,7 +107,7 @@ try {
     if ($App) {
         $appPath = (Resolve-Path -LiteralPath $App).Path
         [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($existing, 'engine'))
-        foreach ($relative in 'PodRelay.exe', 'engine\PodRelay.Audio.exe', 'engine\PodRelay.Native.dll') {
+        foreach ($relative in 'PodRelay.exe', 'engine\PodRelay.Audio.exe', 'engine\PodRelay.Native.dll', 'LICENSE', 'NOTICE') {
             $missingRejected = $false
             try { $verifyPayload.Invoke($null, [object[]]@($existing)) }
             catch { $missingRejected = $_.Exception.GetBaseException() -is [IO.IOException] }
@@ -126,7 +129,7 @@ try {
     [IO.File]::Delete($secondCopy)
     [IO.File]::Delete($shortcut)
     if ([IO.Directory]::Exists($existing)) {
-        foreach ($relative in 'PodRelay.exe', 'engine\PodRelay.Audio.exe', 'engine\PodRelay.Native.dll') {
+        foreach ($relative in 'PodRelay.exe', 'engine\PodRelay.Audio.exe', 'engine\PodRelay.Native.dll', 'LICENSE', 'NOTICE') {
             [IO.File]::Delete([IO.Path]::Combine($existing, $relative))
         }
         [IO.Directory]::Delete([IO.Path]::Combine($existing, 'engine'))

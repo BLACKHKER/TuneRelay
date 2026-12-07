@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 blackhker and contributors
+
 """Exercise updates offline without installing software or accessing a release server."""
 from pathlib import Path
 import os
@@ -22,4 +25,5 @@ with tempfile.TemporaryDirectory(prefix="podrelay-update-tests-") as temp:
                     "System.Xaml.dll", "System.Xml.dll", "Microsoft.CSharp.dll",
                     *[wpf/(name+".dll") for name in ("WindowsBase", "PresentationCore", "PresentationFramework")]],
         options=["/main:UpdateProbe"], target="exe")
-    subprocess.run([str(exe), str(downloads)], check=True, timeout=30)
+    subprocess.run([str(exe), str(downloads)], check=True, timeout=30,
+                   env=dict(os.environ, LOCALAPPDATA=str(work / "profile")))

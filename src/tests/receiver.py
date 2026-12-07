@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 blackhker and contributors
+
 """Independent loopback AirPlay receiver for the release tests."""
 import argparse
 import contextlib

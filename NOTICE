@@ -1,0 +1,26 @@
+PodRelay
+Copyright (C) 2026 blackhker and contributors
+SPDX-License-Identifier: GPL-3.0-only
+
+PodRelay is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free
+Software Foundation, version 3 of the License.
+
+PodRelay is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+more details.
+
+You should have received a copy of the GNU General Public License along
+with PodRelay in the LICENSE file. If not, see
+https://www.gnu.org/licenses/gpl-3.0.html.
+
+Source repository: https://github.com/BLACKHKER/PodRelay
+For a binary release, obtain the corresponding source revision specified
+by that release's Git tag. Build instructions are in README.md; the build
+entry point is src/build.py.
+
+Anyone redistributing binaries must also provide their complete
+Corresponding Source, including modifications and build scripts, using
+one of the methods permitted by GPLv3 section 6. A link to the upstream
+repository alone is insufficient if it does not contain that source.
