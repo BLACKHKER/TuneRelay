@@ -51,7 +51,7 @@ internal static class UpdateProbe
     private sealed class Handler : HttpMessageHandler
     {
         internal HttpStatusCode Status = HttpStatusCode.OK;
-        internal string Json = Metadata();
+        internal string Json = Metadata("v0.0.4", asset:"0.0.4");
         internal byte[] Data = Payload;
         internal bool UnknownLength, Wait, Slow;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel) {
@@ -133,7 +133,7 @@ internal static class UpdateProbe
             var button = (Button)window.FindName("Update");
             var label = (TextBlock)window.FindName("UpdateStatus");
             foreach (int test in new[] { 0, 1, 2 }) {
-                handler.Json = test == 1 ? Metadata("v"+Release.Version, asset:Release.Version) : Metadata();
+                handler.Json = test == 1 ? Metadata("v"+Release.Version, asset:Release.Version) : Metadata("v0.0.4", asset:"0.0.4");
                 handler.Status = test == 2 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK;
                 method.Invoke(desktop, new object[] { true });
                 DateTime until = DateTime.UtcNow.AddSeconds(5);
@@ -143,7 +143,7 @@ internal static class UpdateProbe
                     Dispatcher.PushFrame(frame);
                 }
                 Check(button.IsEnabled, "UI remained disabled");
-                Check(test == 0 ? button.Content.ToString().Contains("0.0.3") :
+                Check(test == 0 ? button.Content.ToString().Contains("0.0.4") :
                       test == 1 ? label.Text.Contains("暂无新版本") : label.Text.Contains("检查失败"), "Unexpected update UI: "+label.Text);
             }
         }

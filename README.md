@@ -1,24 +1,28 @@
-# PodRelay 0.0.2
+# PodRelay 0.0.3
 
 把 Windows 11 x64 上正在播放的系统声音通过 AirPlay 2 发送到一台 HomePod。浏览器、音乐播放器和游戏都可以继续使用各自的播放控件。
 
 ## 安装和首次播放
 
-1. 双击 **PodRelay-Setup-0.0.2-x64.exe**。在「安装位置」输入文件夹路径，或点「浏览」选择，然后点「安装」。默认位置为 `%LOCALAPPDATA%\Programs\PodRelay`。安装后可以从开始菜单打开。使用免安装版时，解压 **PodRelay-Portable-0.0.2-x64.zip** 到所选文件夹，运行其中的 **PodRelay.exe**。
+1. 双击 **PodRelay-Setup-0.0.3-x64.exe**。在「安装位置」输入文件夹路径，或点「浏览」选择，然后点「安装」。默认位置为 `%LOCALAPPDATA%\Programs\PodRelay`。安装后可以从开始菜单打开。使用免安装版时，解压 **PodRelay-Portable-0.0.3-x64.zip** 到所选文件夹，运行其中的 **PodRelay.exe**。
 2. 让电脑和音箱接入同一局域网。打开 PodRelay，选择音箱并点 **连接并播放**。列表会显示设备名称、地址以及设备广播的软件版本。也可以点 **输入 IP** 手动连接，默认端口为 7000。
 3. 在电脑上播放音乐或视频。HomePod 的音量可在音箱上调节。点 **断开连接** 即可结束投放。
 
 ## 更改已安装的位置
 
-再次打开 **PodRelay-Setup-0.0.2-x64.exe**，向导会显示已登记的位置。选择新文件夹后点 **迁移安装**。开始菜单入口和已启用的登录自启快捷方式会指向新位置。音箱、密码和自动连接偏好保存在当前账户的应用数据目录，迁移后可以继续使用。
+再次打开 **PodRelay-Setup-0.0.3-x64.exe**，向导会显示已登记的位置。选择新文件夹后点 **迁移安装**。开始菜单入口和已启用的登录自启快捷方式会指向新位置。音箱、密码和自动连接偏好保存在当前账户的应用数据目录，迁移后可以继续使用。
 
 0.0.1 是 C# 版的起始版本号。向导也能识别原先的 1.0.0 和 1.1.0 安装版。在原目录点 **更新安装** 可直接升级。
 
 需要静默安装时，可以在 PowerShell 中指定完整路径。
 
 ```powershell
-Start-Process -FilePath .\PodRelay-Setup-0.0.2-x64.exe -ArgumentList '--quiet --install-dir "D:\音频软件\PodRelay"' -Wait
+Start-Process -FilePath .\PodRelay-Setup-0.0.3-x64.exe -ArgumentList '--quiet --install-dir "D:\音频软件\PodRelay"' -Wait
 ```
+
+## 0.0.3 安装修复
+
+修复重复运行同一安装 EXE 时 MSI 哈希变化导致的 SecureRepair / 1603 错误。完整 MSI（含 CAB）现在在构建时生成，安装时仅复制提取，保证同一发布包重复提取的字节完全一致。已安装 0.0.2 的用户请使用 0.0.3 升级。发布后请保留原始安装包；软件或打包逻辑变更应递增版本号后发布，避免替换已发布版本的 MSI。
 
 ## 检查更新
 
@@ -28,7 +32,7 @@ Start-Process -FilePath .\PodRelay-Setup-0.0.2-x64.exe -ArgumentList '--quiet --
 
 安装版向导会读取原安装位置和设置，点 **更新安装** 完成升级，默认安装完成后重新打开 PodRelay。便携版同样下载安装 EXE 并进入安装流程；如要继续使用便携方式，请从 Release 手动下载 ZIP 解压替换。
 
-发布者需在公开仓库创建正式 Release（非草稿、非预发布），标签使用 `v0.0.3` 这样的三段版本号，上传同版本的 `PodRelay-Setup-0.0.3-x64.exe`，并设为 Latest。安装包需有 GitHub API 返回的 `sha256:` digest；缺少校验信息时应用不会下载安装。仅推送 Git 标签不会提供应用更新。旧的 0.0.1 没有检查功能，需要手动安装一次 0.0.2。
+发布者需在公开仓库创建正式 Release（非草稿、非预发布），标签使用 `v0.0.3` 这样的三段版本号，上传同版本的 `PodRelay-Setup-0.0.3-x64.exe`，并设为 Latest。安装包需有 GitHub API 返回的 `sha256:` digest；缺少校验信息时应用不会下载安装。仅推送 Git 标签不会提供应用更新。旧的 0.0.1 没有检查功能，需要手动安装一次 0.0.3。
 
 ## 静音、重连和自启
 
@@ -64,8 +68,8 @@ py -3.12 -B src\build.py
 下面的命令从 EXE 提取内置 MSI 和实际软件文件，逐文件核对免安装 ZIP，然后在本机回环地址上验证配对、音频解密、时钟、重传、断开恢复和桌面程序的自动重连。
 
 ```powershell
-py -3.12 -B src\tests\verify_package.py PodRelay-Setup-0.0.2-x64.exe PodRelay-Portable-0.0.2-x64.zip .check\app
-.\src\tests\verify_location.ps1 -Installer .\PodRelay-Setup-0.0.2-x64.exe
+py -3.12 -B src\tests\verify_package.py PodRelay-Setup-0.0.3-x64.exe PodRelay-Portable-0.0.3-x64.zip .check\app
+.\src\tests\verify_location.ps1 -Installer .\PodRelay-Setup-0.0.3-x64.exe
 py -3.12 -B src\tests\verify_audio.py --app .check\app
 py -3.12 -B src\tests\verify_desktop.py --app .check\app
 py -3.12 -B src\tests\verify_updates.py

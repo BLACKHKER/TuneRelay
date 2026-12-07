@@ -141,11 +141,14 @@ def make_installer(stage, work, icon):
     cabinet = work/"AppFiles.cab"
     msi.FCICreate(str(cabinet), cab.files)
     msi.add_data(db, "Media", [(1,cab.index,None,"#AppFiles",None,None)])
+    # Finalize the complete MSI once. Rewriting it at extraction changes its hash,
+    # which Windows Installer rejects during SecureRepair even for the same EXE.
+    msi.add_data(db, "_Streams", [("AppFiles", msi.Binary(str(cabinet)))])
     db.Commit()
     del summary, view
     db.Close()
     # Windows Installer can repair a product in place, but relocation needs a major upgrade.
-    # Alternate the product identity on moves. Both databases use the same embedded file payload.
+    # Alternate the product identity on moves. Each database contains the complete payload.
     second = work/"Alternate.msi"
     shutil.copyfile(msi_path, second)
     db = msi.OpenDatabase(str(second), msi.MSIDBOPEN_TRANSACT)
@@ -173,7 +176,7 @@ def make_installer(stage, work, icon):
         encoding="utf-8")
     output = ROOT / ("PodRelay-Setup-"+VERSION+"-x64.exe")
     csc(output, [SRC/"Release.cs", *sorted((SRC/"installer").glob("*.cs")), ids],
-        [(msi_path,"Primary.msi"),(second,"Alternate.msi"),(cabinet,"AppFiles.cab")],
+        [(msi_path,"Primary.msi"),(second,"Alternate.msi")],
         ["System.dll","System.Core.dll","System.Drawing.dll","System.Windows.Forms.dll"],
         ["/win32icon:"+str(icon), "/win32manifest:"+str(SRC/"desktop/app.manifest")])
     print(output)

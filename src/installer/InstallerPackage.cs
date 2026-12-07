@@ -30,20 +30,6 @@ internal static class InstallerPackage
     [DllImport("msi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern int MsiGetComponentPathW(string product, string component, StringBuilder path,
                                                    ref uint length);
-    [DllImport("msi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern uint MsiOpenDatabaseW(string path, IntPtr mode, out uint database);
-    [DllImport("msi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern uint MsiDatabaseOpenViewW(uint database, string query, out uint view);
-    [DllImport("msi.dll", ExactSpelling = true)]
-    private static extern uint MsiCreateRecord(uint fields);
-    [DllImport("msi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern uint MsiRecordSetStreamW(uint record, uint field, string path);
-    [DllImport("msi.dll", ExactSpelling = true)]
-    private static extern uint MsiViewExecute(uint view, uint record);
-    [DllImport("msi.dll", ExactSpelling = true)]
-    private static extern uint MsiDatabaseCommit(uint database);
-    [DllImport("msi.dll", ExactSpelling = true)]
-    private static extern uint MsiCloseHandle(uint handle);
 
     internal static readonly string DefaultDirectory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "PodRelay");
@@ -148,48 +134,18 @@ internal static class InstallerPackage
             throw new Win32Exception((int)status);
     }
 
-    private static void AddCabinet(string package, string cabinet)
-    {
-        uint db = 0, view = 0, record = 0;
-        try
-        {
-            Check(MsiOpenDatabaseW(package, new IntPtr(1), out db));
-            Check(MsiDatabaseOpenViewW(db, "INSERT INTO `_Streams` (`Name`, `Data`) VALUES ('AppFiles', ?)",
-                                       out view));
-            record = MsiCreateRecord(1);
-            if (record == 0)
-                throw new OutOfMemoryException();
-            Check(MsiRecordSetStreamW(record, 1, cabinet));
-            Check(MsiViewExecute(view, record));
-            Check(MsiDatabaseCommit(db));
-        }
-        finally
-        {
-            if (record != 0)
-                MsiCloseHandle(record);
-            if (view != 0)
-                MsiCloseHandle(view);
-            if (db != 0)
-                MsiCloseHandle(db);
-        }
-    }
-
     internal static void Extract(string destination, string code)
     {
         string id = Guid.NewGuid().ToString("N");
         string staged = Path.Combine(Path.GetDirectoryName(destination), id + ".msi");
-        string cabinet = Path.Combine(Path.GetTempPath(), id + ".cab");
         try
         {
             CopyResource(code == PackageIds.Alternate ? "Alternate.msi" : "Primary.msi", staged);
-            CopyResource("AppFiles.cab", cabinet);
-            AddCabinet(staged, cabinet);
             File.Move(staged, destination);
         }
         finally
         {
             File.Delete(staged);
-            File.Delete(cabinet);
         }
     }
 }

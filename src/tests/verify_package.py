@@ -63,6 +63,10 @@ def verify(exe, portable, output):
         work = Path(temp)
         msi = work/"product.msi"
         subprocess.run([str(exe),"--extract",str(msi)],check=True,timeout=15)
+        # Repairs must see the identical source package every time the EXE runs.
+        repeated = work/"repeat.msi"
+        subprocess.run([str(exe),"--extract",str(repeated)],check=True,timeout=15)
+        assert msi.read_bytes() == repeated.read_bytes(), "MSI changes on repeated extraction (SecureRepair failure)"
         cab = work/"payload.cab"
         cabinet(msi,cab)
         flat = work/"raw"
@@ -105,7 +109,7 @@ def verify(exe, portable, output):
             assert set(expected) == {"PodRelay.exe", "engine/PodRelay.Audio.exe", "engine/PodRelay.Native.dll"}
             assert set(archive.namelist()) == set(expected)
             assert all(hashlib.sha256(archive.read(n)).digest() == digest for n,digest in expected.items())
-        print(f"Verified EXE, MSI directory/shortcut/uninstall tables, and {len(expected)} CAB files against ZIP.")
+        print(f"Verified repeatable MSI extraction, EXE, MSI directory/shortcut/uninstall tables, and {len(expected)} CAB files against ZIP.")
 
 
 if __name__ == "__main__":
